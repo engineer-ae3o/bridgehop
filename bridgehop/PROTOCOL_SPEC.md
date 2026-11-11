@@ -47,7 +47,7 @@ Numbers longer than one byte are stored little-endian. This applies to the messa
 - A node MAY save its ID. If it does, it SHOULD recompute the ID at boot and compare.
 - The full public key arrives in the first handshake and is checked against the ID by hashing.
 - Contacts are mutual. An active node MUST ignore a handshake from any ID that is not in its contact list. The device sets the number of contacts (default 500).
-- Changing an ID without a full reset is not supported in version 1.
+- Changing an ID without a full reset is not supported.
 
 ## 5. Packet formats
 

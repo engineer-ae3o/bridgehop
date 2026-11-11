@@ -53,20 +53,20 @@ namespace bhop::active {
                 return types::error_t::ERR_INVALID_STATE;
             }
 
-            // TODO: Check config struct parameters
+            // Copy passed in configuration
             m_config = config;
-
-            // Register our packet receive callback
-            m_config.transport.register_recv_cb(on_packet_reception, this);
 
             if (m_config.is_first_boot) [[unlikely]] {
                 // Perform one time setup on first boot
                 one_time_setup();
             } else [[likely]] {
-                // Just load the config file and contacts file header and cache them since not first boot
+                // Load the config file and contacts file header and cache them since not first boot
                 m_config.filesystem.read(types::file_t::CONFIG, utils::get_byte_span(m_device_identity), 0);
                 m_config.filesystem.read(types::file_t::CONTACTS, utils::get_byte_span(m_contacts_header), 0);
             }
+
+            // Register our packet receive callback
+            m_config.transport.register_recv_cb(on_packet_reception, this);
 
             m_is_initialized = true;
             return types::error_t::ERR_OK;
@@ -86,8 +86,12 @@ namespace bhop::active {
         // A callback is registered in init(...) and is invoked when the session is closed
         // asynchronously due to whatever reason and that reason is passed to the callback.
         types::error_t open(const bhop::node_id_t& node_id) {
-            if (!m_is_initialized) {
+            if (!m_is_initialized) [[unlikely]] {
                 return types::error_t::ERR_INVALID_STATE;
+            }
+
+            if (!is_contact_stored(node_id)) [[unlikely]] {
+                return types::error_t::ERR_CONTACT_NOT_EXIST;
             }
 
             // TODO: Send handshake packet to peer
@@ -97,8 +101,12 @@ namespace bhop::active {
         }
 
         types::error_t close(const bhop::node_id_t& node_id) {
-            if (!m_is_initialized) {
+            if (!m_is_initialized) [[unlikely]] {
                 return types::error_t::ERR_INVALID_STATE;
+            }
+
+            if (!is_contact_stored(node_id)) [[unlikely]] {
+                return types::error_t::ERR_CONTACT_NOT_EXIST;
             }
 
             // TODO: Send close packet to peer and free slot
@@ -109,7 +117,7 @@ namespace bhop::active {
 
         // This returns a span to all the IDs of all nodes with which exists a connection.
         [[nodiscard]] std::span<bhop::node_id_t> get_open_sessions() const {
-            if (!m_is_initialized) {
+            if (!m_is_initialized) [[unlikely]] {
                 return {};
             }
             return {};
@@ -117,13 +125,13 @@ namespace bhop::active {
 
         // Add a contact with its ID
         types::error_t add_contact(const bhop::node_id_t& node_id) {
-            if (!m_is_initialized) {
+            if (!m_is_initialized) [[unlikely]] {
                 return types::error_t::ERR_INVALID_STATE;
             }
 
             // Find the first free slot in the file by getting the first 0 bit in the file header bitmask
             auto index = utils::get_index_of_first_0_bit(m_contacts_header);
-            if (index == std::nullopt) {
+            if (index == std::nullopt) [[unlikely]] {
                 // All bits are set. No free slot
                 return types::error_t::ERR_CONTACT_LIST_FULL;
             }
@@ -143,7 +151,7 @@ namespace bhop::active {
 
         // Remove a contact with its ID
         types::error_t delete_contact(const bhop::node_id_t& node_id) {
-            if (!m_is_initialized) {
+            if (!m_is_initialized) [[unlikely]] {
                 return types::error_t::ERR_INVALID_STATE;
             }
 
@@ -163,7 +171,7 @@ namespace bhop::active {
         }
 
         [[nodiscard]] bool is_contact_stored(const bhop::node_id_t& node_id) const {
-            if (!m_is_initialized) {
+            if (!m_is_initialized) [[unlikely]] {
                 return false;
             }
 
@@ -184,18 +192,32 @@ namespace bhop::active {
 
         // Return the number of stored contacts
         [[nodiscard]] std::optional<uint32_t> get_num_contacts() const {
-            if (!m_is_initialized) {
+            if (!m_is_initialized) [[unlikely]] {
                 return std::nullopt;
             }
             return utils::count_set_bits(m_contacts_header);
         }
 
+        // Get our node ID
+        [[nodiscard]] std::optional<bhop::node_id_t> get_our_id() const {
+            if (!m_is_initialized) [[unlikely]] {
+                return std::nullopt;
+            }
+            return m_device_identity.device_node_id;
+        }
+
         // Send a message to a peer. It fails if the ID has not been
         // saved before or a session does not exist with that peer.
         types::error_t send(const bhop::node_id_t& node_id, std::span<const uint8_t> msg) {
-            if (!m_is_initialized) {
+            if (!m_is_initialized) [[unlikely]] {
                 return types::error_t::ERR_INVALID_STATE;
             }
+
+            if (!is_contact_stored(node_id)) [[unlikely]] {
+                return types::error_t::ERR_CONTACT_NOT_EXIST;
+            }
+
+            // TODO: Check if a connection already exists with the target
 
             (void)node_id;
             (void)msg;
@@ -208,7 +230,7 @@ namespace bhop::active {
 
         // Gets the debug counter. Pretty self explanatory
         [[nodiscard]] std::optional<uint32_t> get_debug_counter() const {
-            if (!m_is_initialized) {
+            if (!m_is_initialized) [[unlikely]] {
                 return std::nullopt;
             }
             return m_debug_counter;
@@ -270,10 +292,16 @@ namespace bhop::active {
             m_config.filesystem.write(types::file_t::CONTACTS, utils::get_const_byte_span(m_contacts_header), 0);
         }
 
-        static void on_packet_reception(void* arg, std::span<const uint8_t> packet) {
-            auto* node = static_cast<node_t*>(arg);
-            (void)node;
+        void process_packet(std::span<const uint8_t> packet) {
             (void)packet;
+        }
+
+        static void on_packet_reception(void* arg, std::span<const uint8_t> pkt) {
+            auto* node = static_cast<node_t*>(arg);
+            if (packet::decide_to_drop(pkt)) {
+                node->m_cache.insert_packet(packet::get_id_of(pkt));
+            }
+            node->process_packet(pkt);
         }
     };
 
