@@ -40,7 +40,6 @@
         "typeinfo": "cpp",
         "utility": "cpp"
     },
-    "C_Cpp.intelliSenseEngine": "disabled",
     "cortex-debug.variableUseNaturalFormat": true,
     "editor.formatOnSave": true,
     "clangd.path": "clangd",
@@ -57,6 +56,5 @@
         "editor.defaultFormatter": "xaver.clang-format",
         "editor.formatOnSave": true
     },
-    "cmake.configureOnEdit": false,
-    "cmake.sourceDirectory": "${workspaceFolder}/",
+    "cmake.cmakePath": "cmake",
 }

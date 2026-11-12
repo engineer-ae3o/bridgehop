@@ -6,12 +6,15 @@
 #include "utils/config.hpp"
 #include "utils/packet.hpp"
 #include "utils/common.hpp"
+#include "active/types.hpp"
 #include "utils/platform.hpp"
 #include "utils/bhop_constants.hpp"
 
+#include <bit>
 #include <span>
 #include <array>
 #include <cstring>
+#include <cstdint>
 #include <optional>
 
 
@@ -19,7 +22,8 @@ namespace bhop::active {
 
     template<platform::transport transport_t, platform::filesystem filesystem_t, platform::timers timers_t>
     struct config_t {
-        bool         is_first_boot{};
+        bool is_first_boot{};
+        void (*event_sink)(types::event_t, types::event_data_t){};
         transport_t  transport{};
         filesystem_t filesystem{};
         timers_t     timer{};
@@ -51,6 +55,10 @@ namespace bhop::active {
         types::error_t init(const config_t<transport, filesystem, timers>& config) {
             if (m_is_initialized) {
                 return types::error_t::ERR_INVALID_STATE;
+            }
+
+            if (config.event_sink == nullptr) {
+                return types::error_t::ERR_INVALID_ARG;
             }
 
             // Copy passed in configuration
@@ -123,6 +131,28 @@ namespace bhop::active {
             return {};
         }
 
+        // Send a message to a peer. It fails if the ID has not been
+        // saved before or a session does not exist with that peer.
+        types::error_t send(const bhop::node_id_t& node_id, std::span<const uint8_t> msg) {
+            if (!m_is_initialized) [[unlikely]] {
+                return types::error_t::ERR_INVALID_STATE;
+            }
+
+            if (!is_contact_stored(node_id)) [[unlikely]] {
+                return types::error_t::ERR_CONTACT_NOT_EXIST;
+            }
+
+            // TODO: Check if a connection already exists with the target
+
+            (void)node_id;
+            (void)msg;
+
+            return types::error_t::ERR_OK;
+        }
+
+        // NOTE: For recption of messages, a callback is registered in init(...) and that is called when a message is
+        // received. A span to the received message and the node ID of the sender node are passed to the callback.
+
         // Add a contact with its ID
         types::error_t add_contact(const bhop::node_id_t& node_id) {
             if (!m_is_initialized) [[unlikely]] {
@@ -155,15 +185,20 @@ namespace bhop::active {
                 return types::error_t::ERR_INVALID_STATE;
             }
 
-            // Read in batches
-            std::array<types::contact_slot_t, CONTACTS_FILE_READ_BATCH_SIZE> slot;
-            (void)node_id;
-
-            // Scan file for free slot and insert
-            for (uint32_t i = 0; i < utils::ceil_div(config::MAX_CONTACTS, slot.size()); i++) {
+            // Walk each byte in the contacts header
+            for (uint32_t idx = 0; idx < m_contacts_header.size(); idx++) {
+                // Read the contacts corresponding to this iteration
+                std::array<types::contact_slot_t, 8> slots;
                 m_config.filesystem.read(types::file_t::CONTACTS,
-                                         utils::get_byte_span(slot),
-                                         CONTACTS_FILE_SLOTS_OFFSET + (i * sizeof(slot)));
+                                         utils::get_byte_span(slots),
+                                         CONTACTS_FILE_SLOTS_OFFSET + (idx * sizeof(slots)));
+                uint8_t byte = m_contacts_header[idx];
+
+                // Iterate each set bit in the byte for this iteration
+                while (byte != 0) {
+                    if (slots[byte].node_id == node_id) {
+                    }
+                }
             }
 
             // Contact is not on this device
@@ -175,66 +210,29 @@ namespace bhop::active {
                 return false;
             }
 
-            // Read in batches
-            std::array<types::contact_slot_t, CONTACTS_FILE_READ_BATCH_SIZE> slot;
+            // TODO: Handle scanning of file to check for contacts
             (void)node_id;
-
-            // Scan file for free slot and insert
-            for (uint32_t i = 0; i < (config::MAX_CONTACTS / slot.size()); i++) {
-                m_config.filesystem.read(types::file_t::CONTACTS,
-                                         std::span{reinterpret_cast<uint8_t*>(&slot), sizeof(slot)},
-                                         CONTACTS_FILE_SLOTS_OFFSET + (i * sizeof(slot)));
-            }
 
             // Contact not in any used slot
             return false;
         }
 
-        // Return the number of stored contacts
-        [[nodiscard]] std::optional<uint32_t> get_num_contacts() const {
-            if (!m_is_initialized) [[unlikely]] {
-                return std::nullopt;
-            }
+        // Gets the number of stored contacts. Don't need to say anything else
+        [[nodiscard]] uint32_t get_num_contacts() const {
             return utils::count_set_bits(m_contacts_header);
         }
 
-        // Get our node ID
-        [[nodiscard]] std::optional<bhop::node_id_t> get_our_id() const {
-            if (!m_is_initialized) [[unlikely]] {
-                return std::nullopt;
-            }
+        // Get our node ID. Self explantory
+        [[nodiscard]] bhop::node_id_t get_our_node_id() const {
             return m_device_identity.device_node_id;
         }
 
-        // Send a message to a peer. It fails if the ID has not been
-        // saved before or a session does not exist with that peer.
-        types::error_t send(const bhop::node_id_t& node_id, std::span<const uint8_t> msg) {
-            if (!m_is_initialized) [[unlikely]] {
-                return types::error_t::ERR_INVALID_STATE;
-            }
-
-            if (!is_contact_stored(node_id)) [[unlikely]] {
-                return types::error_t::ERR_CONTACT_NOT_EXIST;
-            }
-
-            // TODO: Check if a connection already exists with the target
-
-            (void)node_id;
-            (void)msg;
-
-            return types::error_t::ERR_OK;
-        }
-
-        // NOTE: For recption of messages, a callback is registered in init(...) and that is called when a message is
-        // received. A span to the received message and the node ID of the sender node are passed to the callback.
-
         // Gets the debug counter. Pretty self explanatory
-        [[nodiscard]] std::optional<uint32_t> get_debug_counter() const {
-            if (!m_is_initialized) [[unlikely]] {
-                return std::nullopt;
-            }
+        [[nodiscard]] uint32_t get_debug_counter() const {
             return m_debug_counter;
         }
+
+        // NOTE: These getters will return all 0s if called when the node hasn't been initialized
 
     private:
         bool     m_is_initialized{};
@@ -252,8 +250,7 @@ namespace bhop::active {
         types::contacts_file_header_t m_contacts_header{};
 
         // Where the contact slots start in the contacts file
-        static constexpr uint32_t CONTACTS_FILE_SLOTS_OFFSET    = sizeof(types::contacts_file_header_t);
-        static constexpr uint32_t CONTACTS_FILE_READ_BATCH_SIZE = 20;
+        static constexpr uint32_t CONTACTS_FILE_SLOTS_OFFSET = sizeof(types::contacts_file_header_t);
 
         types::error_t cleanup() {
             types::error_t error = types::error_t::ERR_OK;
@@ -264,12 +261,14 @@ namespace bhop::active {
                 error = close(session);
             }
 
-            // TODO: Erase all internal state
-            m_config         = {};
-            m_debug_counter  = 0;
-            m_is_initialized = false;
+            // Erase all internal state
+            m_config          = {};
+            m_debug_counter   = {};
+            m_device_identity = {};
+            m_contacts_header = {};
             m_cache.erase();
 
+            m_is_initialized = false;
             return error;
         }
 
@@ -298,9 +297,6 @@ namespace bhop::active {
 
         static void on_packet_reception(void* arg, std::span<const uint8_t> pkt) {
             auto* node = static_cast<node_t*>(arg);
-            if (packet::decide_to_drop(pkt)) {
-                node->m_cache.insert_packet(packet::get_id_of(pkt));
-            }
             node->process_packet(pkt);
         }
     };

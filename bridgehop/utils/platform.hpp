@@ -2,6 +2,7 @@
 
 
 #include "utils/bhop_constants.hpp"
+#include "active/types.hpp"
 #include "utils/types.hpp"
 
 #include <bit>
