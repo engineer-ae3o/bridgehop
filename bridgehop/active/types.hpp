@@ -9,7 +9,7 @@
 #include <variant>
 
 
-namespace bhop::types {
+namespace bhop::active::types {
 
     // Reasons for ending a session
     enum class close_reason_t : uint8_t {
@@ -33,9 +33,6 @@ namespace bhop::types {
         CONFIG,   // Stores configuration data
         CONTACTS, // Stores all registered contacts and their handshake counter
     };
-
-    // Data to be stored per open session
-    struct session_t {};
 
     // Event type passed to user callback
     enum class event_t : uint8_t {};
@@ -63,4 +60,4 @@ namespace bhop::types {
         uint64_t        handshake_counter{};
     };
 
-} // namespace bhop::types
+} // namespace bhop::active::types

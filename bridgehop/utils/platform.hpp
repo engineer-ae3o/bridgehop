@@ -52,8 +52,11 @@ namespace bhop::platform {
     };
 
     template<class T>
-    concept filesystem = requires(
-        T& type, types::file_t file, std::span<uint8_t> rw_data, std::span<const uint8_t> ro_data, uint32_t offset) {
+    concept filesystem = requires(T&                       type,
+                                  active::types::file_t    file,
+                                  std::span<uint8_t>       rw_data,
+                                  std::span<const uint8_t> ro_data,
+                                  uint32_t                 offset) {
         // Read and write into files used by this library. By the time the application calls into this
         // library, these files should have already been opened. Errors on file ops should be handled by
         // the caller since those failure modes are invisible to the library and are implementation details.

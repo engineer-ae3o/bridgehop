@@ -11,7 +11,7 @@
 
 namespace bhop::dedupe {
 
-    template<platform::system system>
+    template<platform::system system, size_t N = config::DEDUPE_CACHE_SIZE>
     class cache_t {
     public:
         using tick_type_t = typename system::tick_type_t;
@@ -65,7 +65,7 @@ namespace bhop::dedupe {
 
     private:
         // Stores the packet ID and its age (time of entry into the cache)
-        std::array<element_t, config::DEDUPE_CACHE_SIZE> m_cache{};
+        std::array<element_t, N> m_cache{};
 
         static constexpr bool has_expired(tick_type_t timestamp_ms, tick_type_t now) {
             return ((now - timestamp_ms) >= static_cast<tick_type_t>(config::DEDUPE_CACHE_ENTRY_TIMEOUT_MS));

@@ -22,6 +22,8 @@ namespace bhop::types {
         ERR_CONTACT_NOT_EXIST,
         ERR_CONTACT_LIST_FULL,
         ERR_BUSY,
+        ERR_SESSION_ALREADY_EXIST_WITH_PEER,
+        ERR_SESSION_NOT_EXIST_WITH_PEER,
     };
 
     [[nodiscard]] constexpr const char* error_code_to_string(error_t error) {
@@ -45,6 +47,10 @@ namespace bhop::types {
                 return "ERR_CONTACT_LIST_FULL";
             case ERR_BUSY:
                 return "ERR_BUSY";
+            case ERR_SESSION_ALREADY_EXIST_WITH_PEER:
+                return "ERR_SESSION_ALREADY_EXIST_WITH_PEER";
+            case ERR_SESSION_NOT_EXIST_WITH_PEER:
+                return "ERR_SESSION_NOT_EXIST_WITH_PEER";
             default:
                 return "ERR_UNKNOWN";
         }

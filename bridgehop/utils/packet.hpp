@@ -2,7 +2,7 @@
 
 
 #include "utils/bhop_constants.hpp"
-#include "utils/types.hpp"
+#include "active/types.hpp"
 
 #include <array>
 #include <cstring>
@@ -41,9 +41,9 @@ namespace bhop::packet {
     };
 
     struct [[__gnu__::__packed__]] close_t {
-        bhop::aes_auth_tag_t  auth_tag{};    // Authentication tag
-        uint32_t              msg_counter{}; // Sender's message counter
-        types::close_reason_t reason{};      // Reason for closing the session
+        bhop::aes_auth_tag_t          auth_tag{};    // Authentication tag
+        uint32_t                      msg_counter{}; // Sender's message counter
+        active::types::close_reason_t reason{};      // Reason for closing the session
     };
 
     static_assert(sizeof(header_t) == bhop::HEADER_PACKET_SIZE);
