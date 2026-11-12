@@ -97,7 +97,7 @@ namespace bhop::active {
         // Open and close a session and send a message.
         // These all fail if the contact has not been saved before.
 
-        // Opens a connection to another peer
+        // Opens a connection explictly to another peer
         error_t open(const bhop::node_id_t& peer) {
             if (!m_is_initialized) [[unlikely]] {
                 return ERR_INVALID_STATE;
@@ -124,7 +124,7 @@ namespace bhop::active {
         }
 
         // Send a message to a peer. If a connection does not exist with a peer,
-        // it tries to open a session before sending the message
+        // it tries to open a session before sending the message.
         error_t send(const bhop::node_id_t& peer, std::span<const uint8_t> msg) {
             if (!m_is_initialized) [[unlikely]] {
                 return ERR_INVALID_STATE;
@@ -258,9 +258,17 @@ namespace bhop::active {
             m_config.filesystem.write(types::file_t::CONTACTS, utils::get_const_byte_span(m_contacts_header), 0);
         }
 
+        bool decide_to_drop(std::span<const uint8_t> packet) {
+            (void)m_cache;
+            (void)packet;
+            return false;
+        }
+
         static void on_packet_reception(void* arg, std::span<const uint8_t> packet) {
-            node_t* node = static_cast<node_t*>(arg);
-            node->m_sessions.receive_packet(packet, node->m_config.transport, node->m_cache);
+            auto* node = static_cast<node_t*>(arg);
+            if (!node->decide_to_drop(packet)) {
+                node->m_sessions.receive_packet(packet);
+            }
         }
     };
 

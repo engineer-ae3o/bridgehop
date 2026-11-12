@@ -3,7 +3,7 @@
 #include <cstdlib>
 
 
-struct other_t {
+struct others_t {
     // concept aes_128_ccm_t
     static void encrypt(const bhop::bhop::aes_key_t&   key,
                         const bhop::bhop::aes_nonce_t& nonce,
@@ -105,8 +105,8 @@ struct other_t {
 template<bhop::platform::transport  transport_t,
          bhop::platform::filesystem filesystem_t,
          bhop::platform::timers     timers_t>
-using active_node_t =
-    bhop::active::node_t<transport_t, filesystem_t, timers_t, other_t, other_t, other_t, other_t, other_t, other_t>;
+using active_node_t = bhop::active::
+    node_t<transport_t, filesystem_t, timers_t, others_t, others_t, others_t, others_t, others_t, others_t>;
 
 
 struct stateful {
@@ -141,24 +141,35 @@ public:
     }
 
     // concept filesystem_t
-    void read(bhop::types::file_t file, std::span<uint8_t> rw_data, uint32_t offset) {
+    using file_t = bhop::active::types::file_t;
+    void read(file_t file, std::span<uint8_t> rw_data, uint32_t offset) {
         (void)file;
         (void)rw_data;
         (void)offset;
         (void)internal;
     }
-    void write(bhop::types::file_t file, std::span<const uint8_t> ro_data, uint32_t offset) {
+    void write(file_t file, std::span<const uint8_t> ro_data, uint32_t offset) {
         (void)file;
         (void)ro_data;
         (void)offset;
         (void)internal;
     }
-    size_t get_size(bhop::types::file_t file) {
+    size_t get_size(file_t file) {
         (void)file;
         (void)internal;
         return 0;
     }
 };
+
+static_assert(bhop::platform::transport<stateful>);
+static_assert(bhop::platform::filesystem<stateful>);
+static_assert(bhop::platform::timers<stateful>);
+static_assert(bhop::platform::aes_128_ccm<others_t>);
+static_assert(bhop::platform::ed25519<others_t>);
+static_assert(bhop::platform::x25519<others_t>);
+static_assert(bhop::platform::rng<others_t>);
+static_assert(bhop::platform::sha256<others_t>);
+static_assert(bhop::platform::system<others_t>);
 
 int main() {
     // Do nothing now. Just a check to make sure everything compiles fine.

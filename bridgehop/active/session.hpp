@@ -55,13 +55,8 @@ namespace bhop::active {
             return ERR_OK;
         }
 
-        template<platform::system system>
-        void receive_packet(std::span<const uint8_t>  packet,
-                            platform::transport auto& transport,
-                            dedupe::cache_t<system>&  cache) {
+        void receive_packet(std::span<const uint8_t> packet) {
             (void)packet;
-            (void)transport;
-            (void)cache;
         }
 
         void close_all() {
