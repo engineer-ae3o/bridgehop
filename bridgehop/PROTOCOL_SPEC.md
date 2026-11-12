@@ -342,8 +342,6 @@ Settings chosen at build or start: node role, starting hop count, cache size, re
 
 A passive-only build needs the transport, clock, scheduler, random numbers and SHA256.
 
-The library is single-threaded. The platform serialises calls into it. It MUST NOT allocate memory after startup.
-
 ## 11. Errors and drops
 
 Dropped silently, with no reply: unknown version, hop count above the maximum, wrong packet ID, unknown contact, bad signature, bad tag, replayed counter. Each increments an optional debug counter.

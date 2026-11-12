@@ -55,28 +55,35 @@ namespace bhop::active {
             return ERR_OK;
         }
 
-        void receive_packet(std::span<const uint8_t> packet) {
+        void process_packet(std::span<const uint8_t> packet) {
             (void)packet;
         }
 
         void close_all() {
             for (const auto& session : m_sessions) {
-                if (session.is_open) {
-                    (void)close(session.peer);
+                if (session.session_state != state_t::NONE) {
+                    (void)close(session.peer_id);
                 }
             }
         }
 
         [[nodiscard]] bool has_with(bhop::node_id_t peer) const {
             return std::ranges::any_of(m_sessions, [&](auto session) {
-                return (session.is_open) && (session.peer == peer);
+                return (session.session_state != state_t::NONE) && (session.peer_id == peer);
             });
         }
 
     private:
+        enum class state_t : uint8_t {
+            NONE,
+            PENDING,
+            TENTATIVE,
+            ESTABLISHED,
+        };
+
         struct session_data_t {
-            bool            is_open{};
-            bhop::node_id_t peer{};
+            state_t         session_state{};
+            bhop::node_id_t peer_id{};
         };
 
         std::array<session_data_t, config::MAX_ACTIVE_SESSIONS> m_sessions{};

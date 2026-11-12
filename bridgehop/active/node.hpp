@@ -259,15 +259,44 @@ namespace bhop::active {
         }
 
         bool decide_to_drop(std::span<const uint8_t> packet) {
+            // TODO: Following the protocol spec, decide whether or not to process the packet
             (void)m_cache;
             (void)packet;
+
+            return false;
+        }
+
+        bool is_packet_for_us(std::span<const uint8_t> packet) {
+            // TODO: Check if the packet is addressed to us
+            (void)m_cache;
+            (void)packet;
+
             return false;
         }
 
         static void on_packet_reception(void* arg, std::span<const uint8_t> packet) {
-            auto* node = static_cast<node_t*>(arg);
+            node_t* node = static_cast<node_t*>(arg);
+
+            // Decide whether to even process the packet or drop dead
             if (!node->decide_to_drop(packet)) {
-                node->m_sessions.receive_packet(packet);
+                if (node->is_packet_for_us(packet)) {
+                    // Process packet since addressed to us
+                    node->m_sessions.process_packet(packet);
+                } else {
+                    // Retransmit packet since not addressed to us
+                    // Get the random delay to send the packet after
+                    uint32_t random = 0;
+                    rng::get(utils::get_byte_span(random));
+
+                    // Fold into the interval for retransmission of a packet
+                    [[maybe_unused]] const uint32_t timeout_ms =
+                        config::PROPAGATION_DELAY_MIN_MS +
+                        ((static_cast<uint64_t>(random) *
+                          (config::PROPAGATION_DELAY_MAX_MS - config::PROPAGATION_DELAY_MIN_MS + 1)) >>
+                         32);
+
+                    // TODO: Register the retransmission callback to fire after the random delay
+                }
             }
         }
     };

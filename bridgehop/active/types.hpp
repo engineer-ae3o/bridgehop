@@ -49,7 +49,7 @@ namespace bhop::active::types {
 
     // An efficient bitmask representing the contact slots that are in use
     // Space efficient and stops us from having to do a linear scan of the file
-    using contacts_file_header_t = std::array<uint8_t, utils::ceil_div(config::MAX_CONTACTS, 8)>;
+    using contacts_file_header_t = std::array<uint8_t, utils::ceil_div(config::MAX_CONTACTS, 8U)>;
 
     // The contacts file stores the number of contacts first, then the contacts. A contact slot stores whether
     // it is in use, the node ID of the contact and the number of valid handshakes with said contact. This allows
