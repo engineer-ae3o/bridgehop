@@ -258,26 +258,79 @@ namespace bhop::active {
             m_config.filesystem.write(types::file_t::CONTACTS, utils::get_const_byte_span(m_contacts_header), 0);
         }
 
-        bool decide_to_drop(std::span<const uint8_t> packet) {
-            // TODO: Following the protocol spec, decide whether or not to process the packet
-            (void)m_cache;
-            (void)packet;
+        [[nodiscard]] bool decide_to_drop(std::span<const uint8_t> packet) {
+            const auto* header = packet::get_header_of(packet);
+
+            if (m_cache.is_packet_present(header->packet_id)) {
+                // Packet is in the dedupe cache (we've seen it before. Drop)
+                m_debug_counter++;
+                return true;
+            }
+
+            // Extract the version and TTL from the frame byte
+            const uint8_t version   = (header->frame >> bhop::VERSION_BIT_POS) & bhop::VERSION_BIT_MASK;
+            const uint8_t hop_count = (header->frame >> bhop::HOP_COUNT_BIT_POS) & bhop::HOP_COUNT_BIT_MASK;
+            if (version != bhop::BRIDGEHOP_VERSION || hop_count > config::MAX_HOPS_PER_PACKET) {
+                // Packet is in the dedupe cache (we've seen it before. Drop)
+                m_debug_counter++;
+                return true;
+            }
+
+            // Validate the length of the packet for the different types where we know can only have a fixed size
+            const auto packet_type = static_cast<types::packet_type_t>((header->frame >> bhop::PACKET_TYPE_BIT_POS) &
+                                                                       bhop::PACKET_TYPE_BIT_MASK);
+            switch (packet_type) {
+                case types::packet_type_t::DATA:
+                    // No-op. Data packets are variable length
+                    break;
+                case types::packet_type_t::HANDSHAKE:
+                    if (packet.size() != bhop::HANDSHAKE_FULL_PACKET_SIZE) {
+                        m_debug_counter++;
+                        return true;
+                    }
+                    break;
+                case types::packet_type_t::MESSAGE_ACK:
+                    if (packet.size() != bhop::MESSAGE_ACK_FULL_PACKET_SIZE) {
+                        m_debug_counter++;
+                        return true;
+                    }
+                    break;
+                case types::packet_type_t::CLOSE:
+                    if (packet.size() != bhop::CLOSE_FULL_PACKET_SIZE) {
+                        m_debug_counter++;
+                        return true;
+                    }
+                    break;
+            }
+
+            // Validate the packet ID by rehashing the payload
+
+            // Cache the packet ID only after the above have been validated
+            // Those are validated first because they're the only parts of the packet not encrypted
+            // or authenticated cryptographically. So we can and should perform basic checks on them.
+            m_cache.insert_packet(header->packet_id);
+
+            /**
+             * 
+Dropped silently, with no reply: unknown version, hop count above the maximum, wrong packet ID, unknown contact, bad signature, bad tag, replayed counter. Each increments an optional debug counter.
+             * 
+             */
 
             return false;
         }
 
-        bool is_packet_for_us(std::span<const uint8_t> packet) {
-            // TODO: Check if the packet is addressed to us
-            (void)m_cache;
-            (void)packet;
-
-            return false;
+        [[nodiscard]] bool is_packet_for_us(std::span<const uint8_t> packet) {
+            const auto* header = packet::get_header_of(packet);
+            if (header == nullptr) {
+                return false;
+            }
+            return (m_device_identity.device_node_id == header->target_id);
         }
 
         static void on_packet_reception(void* arg, std::span<const uint8_t> packet) {
             node_t* node = static_cast<node_t*>(arg);
 
-            // Decide whether to even process the packet or drop dead
+            // Decide whether to even process the packet or drop
             if (!node->decide_to_drop(packet)) {
                 if (node->is_packet_for_us(packet)) {
                     // Process packet since addressed to us

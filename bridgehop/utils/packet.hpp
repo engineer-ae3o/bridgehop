@@ -5,6 +5,7 @@
 #include "active/types.hpp"
 
 #include <array>
+#include <memory>
 #include <cstring>
 #include <cstdint>
 
@@ -52,15 +53,12 @@ namespace bhop::packet {
     static_assert(sizeof(message_ack_t) == bhop::MESSAGE_ACK_PACKET_SIZE);
     static_assert(sizeof(close_t) == bhop::CLOSE_PACKET_SIZE);
 
-
-    // Returns true if to drop packet after being checked. false if to be processed further
-    [[nodiscard]] constexpr std::optional<bhop::packet_id_t> get_id_of(std::span<const uint8_t> packet) {
+    // Returns a pointer to the header of a given packet. Also checks th
+    [[nodiscard]] const header_t* get_header_of(std::span<const uint8_t> packet) {
         if (packet.size() < sizeof(header_t)) {
-            return std::nullopt;
+            return nullptr;
         }
-        header_t header;
-        memcpy(&header, packet.data(), sizeof(header));
-        return header.packet_id;
+        return std::start_lifetime_as<header_t>(packet.data());
     }
 
 } // namespace bhop::packet

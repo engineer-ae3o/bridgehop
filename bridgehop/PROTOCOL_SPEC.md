@@ -1,6 +1,6 @@
 # BridgeHop Protocol Specification (v1 draft)
 
-This document describes the BridgeHop protocol library. It does not depend on any particular hardware or radio. The Device Specification covers the firmware, the radio, Bluetooth and storage.
+This document describes the BridgeHop protocol library. It does not depend on any particular hardware or radio.
 
 MUST means required. SHOULD means strongly recommended. MAY means optional.
 
