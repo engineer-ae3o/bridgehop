@@ -34,7 +34,7 @@ jobs:
 
   static-analysis:
     name: Static Analysis with Cppcheck
-    runs-on: codeberg-medium
+    runs-on: codeberg-small
     container:
       image: node:22-trixie
 
@@ -67,7 +67,7 @@ jobs:
 
   build-all-presets:
     name: Build project in all CMake presets
-    runs-on: codeberg-medium
+    runs-on: codeberg-small
     container:
       image: node:22-trixie
 
@@ -96,7 +96,7 @@ jobs:
 
   run-tests-debug:
     name: Run test suite (debug build)
-    runs-on: codeberg-medium
+    runs-on: codeberg-small
     container:
       image: node:22-trixie
 
@@ -118,7 +118,7 @@ jobs:
 
   run-tests-release:
     name: Run test suite (release build)
-    runs-on: codeberg-medium
+    runs-on: codeberg-small
     container:
       image: node:22-trixie
 
