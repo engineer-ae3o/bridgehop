@@ -2,6 +2,7 @@
 
 
 #include "utils/types.hpp"
+#include "utils/relay.hpp"
 #include "utils/cache.hpp"
 #include "utils/config.hpp"
 #include "utils/packet.hpp"
@@ -21,7 +22,7 @@
 
 namespace bhop::active {
 
-    template<platform::transport transport_t, platform::filesystem filesystem_t, platform::timers timers_t>
+    template<platform::transport transport_t, platform::filesystem filesystem_t, platform::timer timers_t>
     struct config_t {
         bool is_first_boot{};
         void (*event_sink)(types::event_t, types::event_data_t){};
@@ -32,7 +33,7 @@ namespace bhop::active {
 
     template<platform::transport   transport,
              platform::filesystem  filesystem,
-             platform::timers      timers,
+             platform::timer       timers,
              platform::aes_128_ccm aes_128_ccm,
              platform::ed25519     ed25519,
              platform::x25519      x25519,
@@ -44,7 +45,7 @@ namespace bhop::active {
         node_t() = default;
 
         ~node_t() {
-            (void)cleanup();
+            cleanup();
         }
 
         node_t(const node_t&)            = delete;
@@ -77,7 +78,7 @@ namespace bhop::active {
                 m_config.filesystem.read(types::file_t::CONTACTS, utils::get_byte_span(m_contacts_header), 0);
             }
 
-            // Register our packet receive callback
+            // Register our packet received callback
             m_config.transport.register_recv_cb(on_packet_reception, this);
 
             m_is_initialized = true;
@@ -144,6 +145,10 @@ namespace bhop::active {
         error_t add_contact(const bhop::node_id_t& node_id) {
             if (!m_is_initialized) [[unlikely]] {
                 return ERR_INVALID_STATE;
+            }
+
+            if (is_contact_stored(node_id)) [[unlikely]] {
+                return ERR_CONTACT_ALREADY_EXISTS;
             }
 
             // Find the first free slot in the file by getting the first 0 bit in the file header bitmask
@@ -215,7 +220,7 @@ namespace bhop::active {
         config_t<transport, filesystem, timers> m_config{};
 
         // The network dedupe cache of seen packet IDs
-        dedupe::cache_t<system> m_cache{};
+        dedupe::cache_t<system, config::DEDUPE_CACHE_SIZE> m_cache{};
 
         // The details of the config file. Read once at boot
         types::config_file_t m_device_identity{};
@@ -247,7 +252,7 @@ namespace bhop::active {
             ed25519::get_pub_key_from_seed(m_device_identity.device_seed, m_device_identity.device_ed25519_pub_key);
 
             // Get the SHA256 of the Ed25519 public key
-            std::array<uint8_t, 256 / 8> digest{};
+            bhop::sha256_digest_t digest{};
             sha256::hash(m_device_identity.device_ed25519_pub_key, digest);
 
             // The device's node ID is the first 16 bytes of the SHA256 of the Ed25519 public key
@@ -258,98 +263,32 @@ namespace bhop::active {
             m_config.filesystem.write(types::file_t::CONTACTS, utils::get_const_byte_span(m_contacts_header), 0);
         }
 
-        [[nodiscard]] bool decide_to_drop(std::span<const uint8_t> packet) {
+        static void on_packet_reception(void* arg, std::span<uint8_t> packet) {
+            auto* node = static_cast<node_t*>(arg);
+
+            // Decide whether to drop the packet immediately or further check it
+            if (utils::drop_or_cache_packet<system, config::DEDUPE_CACHE_SIZE, sha256>(
+                    packet, node->m_cache, node->m_debug_counter)) {
+                // Packet dropped. Return. Nothing to do
+                return;
+            }
+
             const auto* header = packet::get_header_of(packet);
-
-            if (m_cache.is_packet_present(header->packet_id)) {
-                // Packet is in the dedupe cache (we've seen it before. Drop)
-                m_debug_counter++;
-                return true;
+            if (header == nullptr) [[unlikely]] {
+                node->m_debug_counter++;
+                return;
             }
 
-            // Extract the version and TTL from the frame byte
-            const uint8_t version   = (header->frame >> bhop::VERSION_BIT_POS) & bhop::VERSION_BIT_MASK;
-            const uint8_t hop_count = (header->frame >> bhop::HOP_COUNT_BIT_POS) & bhop::HOP_COUNT_BIT_MASK;
-            if (version != bhop::BRIDGEHOP_VERSION || hop_count > config::MAX_HOPS_PER_PACKET) {
-                // Packet is in the dedupe cache (we've seen it before. Drop)
-                m_debug_counter++;
-                return true;
-            }
-
-            // Validate the length of the packet for the different types where we know can only have a fixed size
-            const auto packet_type = static_cast<types::packet_type_t>((header->frame >> bhop::PACKET_TYPE_BIT_POS) &
-                                                                       bhop::PACKET_TYPE_BIT_MASK);
-            switch (packet_type) {
-                case types::packet_type_t::DATA:
-                    // No-op. Data packets are variable length
-                    break;
-                case types::packet_type_t::HANDSHAKE:
-                    if (packet.size() != bhop::HANDSHAKE_FULL_PACKET_SIZE) {
-                        m_debug_counter++;
-                        return true;
-                    }
-                    break;
-                case types::packet_type_t::MESSAGE_ACK:
-                    if (packet.size() != bhop::MESSAGE_ACK_FULL_PACKET_SIZE) {
-                        m_debug_counter++;
-                        return true;
-                    }
-                    break;
-                case types::packet_type_t::CLOSE:
-                    if (packet.size() != bhop::CLOSE_FULL_PACKET_SIZE) {
-                        m_debug_counter++;
-                        return true;
-                    }
-                    break;
-            }
-
-            // Validate the packet ID by rehashing the payload
-
-            // Cache the packet ID only after the above have been validated
-            // Those are validated first because they're the only parts of the packet not encrypted
-            // or authenticated cryptographically. So we can and should perform basic checks on them.
-            m_cache.insert_packet(header->packet_id);
-
-            /**
-             * 
-Dropped silently, with no reply: unknown version, hop count above the maximum, wrong packet ID, unknown contact, bad signature, bad tag, replayed counter. Each increments an optional debug counter.
-             * 
-             */
-
-            return false;
-        }
-
-        [[nodiscard]] bool is_packet_for_us(std::span<const uint8_t> packet) {
-            const auto* header = packet::get_header_of(packet);
-            if (header == nullptr) {
-                return false;
-            }
-            return (m_device_identity.device_node_id == header->target_id);
-        }
-
-        static void on_packet_reception(void* arg, std::span<const uint8_t> packet) {
-            node_t* node = static_cast<node_t*>(arg);
-
-            // Decide whether to even process the packet or drop
-            if (!node->decide_to_drop(packet)) {
-                if (node->is_packet_for_us(packet)) {
-                    // Process packet since addressed to us
+            // Determine whether we are the target of the packet
+            if (node->m_device_identity.device_node_id == header->target_id) {
+                // Check whether we have the sender saved. Drop packet if we don't know the sender
+                if (node->is_contact_stored(header->sender_id)) {
+                    // Process packet since addressed to us and we know the sender
                     node->m_sessions.process_packet(packet);
-                } else {
-                    // Retransmit packet since not addressed to us
-                    // Get the random delay to send the packet after
-                    uint32_t random = 0;
-                    rng::get(utils::get_byte_span(random));
-
-                    // Fold into the interval for retransmission of a packet
-                    [[maybe_unused]] const uint32_t timeout_ms =
-                        config::PROPAGATION_DELAY_MIN_MS +
-                        ((static_cast<uint64_t>(random) *
-                          (config::PROPAGATION_DELAY_MAX_MS - config::PROPAGATION_DELAY_MIN_MS + 1)) >>
-                         32);
-
-                    // TODO: Register the retransmission callback to fire after the random delay
                 }
+            } else {
+                // Retransmit packet since not addressed to us
+                utils::relay_packet<rng>(packet, node->m_config.transport, node->m_config.timer);
             }
         }
     };

@@ -13,7 +13,7 @@
 namespace bhop::packet {
 
     // The packet header. Never encrypted.
-    struct [[__gnu__::__packed__]] header_t {
+    struct [[__gnu__::__packed__, __gnu__::__may_alias__]] header_t {
         uint8_t           frame{};     // Holds the TTL, protocol version and packet type
         bhop::packet_id_t packet_id{}; // The hash of the entire payload excluding the frame
         bhop::node_id_t   sender_id{}; // The node ID of the sender
@@ -21,27 +21,27 @@ namespace bhop::packet {
     };
 
     // The different payload types
-    struct [[__gnu__::__packed__]] handshake_t {
+    struct [[__gnu__::__packed__, __gnu__::__may_alias__]] handshake_t {
         uint64_t                  counter{};         // Sender's handshake counter
         bhop::x25519_key_t        x25519_pub_key{};  // Sender's ephemeral ECDH public key
         bhop::ed25519_signature_t signature{};       // Sender's EdDSA (R, S) signature
         bhop::ed25519_key_t       ed25519_pub_key{}; // Sender's long term EdDSA public key
     };
 
-    struct [[__gnu__::__packed__]] data_t {
+    struct [[__gnu__::__packed__, __gnu__::__may_alias__]] data_t {
         bhop::aes_auth_tag_t auth_tag{};    // Authentication tag
         uint32_t             msg_counter{}; // Sender's message counter
         uint8_t              num_chunks{};  // Number of chunks for this message
         uint8_t              chunk_idx{};   // Index of this chunk in the message
     };
 
-    struct [[__gnu__::__packed__]] message_ack_t {
+    struct [[__gnu__::__packed__, __gnu__::__may_alias__]] message_ack_t {
         bhop::aes_auth_tag_t auth_tag{};    // Authentication tag
         uint32_t             msg_counter{}; // Sender's message counter
         uint32_t             ack_counter{}; // Counter of the message sent
     };
 
-    struct [[__gnu__::__packed__]] close_t {
+    struct [[__gnu__::__packed__, __gnu__::__may_alias__]] close_t {
         bhop::aes_auth_tag_t          auth_tag{};    // Authentication tag
         uint32_t                      msg_counter{}; // Sender's message counter
         active::types::close_reason_t reason{};      // Reason for closing the session
@@ -53,12 +53,36 @@ namespace bhop::packet {
     static_assert(sizeof(message_ack_t) == bhop::MESSAGE_ACK_PACKET_SIZE);
     static_assert(sizeof(close_t) == bhop::CLOSE_PACKET_SIZE);
 
-    // Returns a pointer to the header of a given packet. Also checks th
+    // Represents the type of a packet and how to interpret it
+    enum class type_t : uint8_t {
+        DATA        = 0b00, // Packet is for regular message ciphertext chunks
+        HANDSHAKE   = 0b01, // Packet is for a handshake
+        MESSAGE_ACK = 0b10, // Packet is for a message delivery confirmation
+        CLOSE       = 0b11, // Packet is to close a sesson by a peer
+    };
+
+    // Returns a pointer to the header of a given packet. Also checks the length
+    // of the packet and makes sure its at least the size of the packet header.
     [[nodiscard]] const header_t* get_header_of(std::span<const uint8_t> packet) {
         if (packet.size() < sizeof(header_t)) {
             return nullptr;
         }
+#if defined(__cpp_lib_start_lifetime_as)
         return std::start_lifetime_as<header_t>(packet.data());
+#else
+        return std::launder(reinterpret_cast<const header_t*>(packet.data()));
+#endif
+    }
+
+    [[nodiscard]] header_t* get_header_of(std::span<uint8_t> packet) {
+        if (packet.size() < sizeof(header_t)) {
+            return nullptr;
+        }
+#if defined(__cpp_lib_start_lifetime_as)
+        return std::start_lifetime_as<header_t>(packet.data());
+#else
+        return std::launder(reinterpret_cast<header_t*>(packet.data()));
+#endif
     }
 
 } // namespace bhop::packet

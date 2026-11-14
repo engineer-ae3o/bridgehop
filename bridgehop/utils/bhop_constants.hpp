@@ -17,7 +17,7 @@ namespace bhop::bhop {
 
     // Protocol version
     constexpr inline uint32_t         BRIDGEHOP_VERSION     = 1;
-    constexpr inline std::string_view BRIDGEHOP_VERSION_STR = "v0.2.0";
+    constexpr inline std::string_view BRIDGEHOP_VERSION_STR = "v0.3.0";
 
     // Bit positions of the various fields in the frame field of the packet header
     constexpr inline uint32_t HOP_COUNT_BIT_POS  = 0;

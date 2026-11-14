@@ -46,8 +46,8 @@ Numbers longer than one byte are stored little-endian. This applies to the messa
 - The node ID is the first 16 bytes of SHA256(public key), in the order the hash produces them. Users give each other this ID.
 - A node MAY save its ID. If it does, it SHOULD recompute the ID at boot and compare.
 - The full public key arrives in the first handshake and is checked against the ID by hashing.
-- Contacts are mutual. An active node MUST ignore a handshake from any ID that is not in its contact list. The device sets the number of contacts (default 500).
-- Changing an ID without a full reset is not supported.
+- Contacts are mutual. An active node MUST ignore a handshake from any ID that is not in its contact list. The device sets the maximum number of contacts that can be stored by any one particular node (default 500).
+- Changing a node's ID without a full device reset is not supported.
 
 ## 5. Packet formats
 
@@ -74,12 +74,12 @@ The first byte:
 
 Rules:
 
-- The hop count is 0 to 10. The starting value is configurable (default 10). A received value above 10 is dropped as corrupted.
+- The hop count is 0 to 10. The starting value is configurable (the default of 10). A received value above this max hop count is dropped as corrupted.
 - A relay changes only the hop count bits.
 - A packet with an unknown or unsupported version is dropped and not relayed.
-- The packet ID is the first 8 bytes of SHA256(byte-appended sender ID, target ID, payload).
+- The packet ID is the first 8 bytes of SHA256(sender ID || target ID || payload). The data to be hashed is already contiguous from a valid received packet.
 - Every node recomputes the packet ID and drops the packet if it does not match.
-- The packet length is not in the header. The transport reports it.
+- The packet length is not in the header. The transport layer reports it.
 
 ### 5.2 Handshake payload (136 bytes, 177 bytes in total)
 
@@ -140,7 +140,7 @@ The reason is the only thing encrypted.
 
 Reason codes:
 
-- 0 = closed by user
+- 0 = closed by user (the application)
 - 1 = idle timeout
 - 2 = evicted for space
 - 3 = confirmation timeout
@@ -165,16 +165,18 @@ Every node keeps a duplicate cache of packet IDs.
 |---|---|
 | Cache size | 2048 entries (configurable) |
 | Entry lifetime | 120 seconds since the packet was first heard |
-| When full | remove the oldest entry |
+| When full | evict the oldest entry |
 | Delay before relaying | random, 0 to 250 ms (configurable) |
 
 When a packet arrives, every node does this, in order:
 
 1. Look the packet ID up in the cache. If it is there, drop the packet. This applies to every node, including the target.
-2. Check the version and the hop count (not above 10). Drop the packet if any is wrong.
-3. Add the packet ID to the cache.
-4. If this is an active node and the target ID is its own ID, process the packet. Do not relay it.
-5. If the hop count is 0, drop the packet. Otherwise lower the hop count by one, wait a random delay and send the packet again.
+2. Check the version and the hop count (not above the maximum (the default of 10)). Drops the packet if any is wrong.
+3. Recomputes the packet ID and drops the packet if it does not match with the one in said packet's header.
+4. Add the packet ID to the cache.
+5. If this is an active node, the target ID is its own ID (that is, it is the target of the packet) and it has the sender's ID saved already, process the packet. Drop if it is the target but does not have the sender's ID saved.
+6. If this is an active node and the target ID is not its own ID (that is, it is not the target of the packet) or this is a passive node, relay the packet following step 7 below.
+7. If the hop count is 0, drop the packet. Otherwise lower the hop count by one, wait a random delay within the given interval and retransmit the packet again.
 
 A node MAY cancel a pending relay if it hears the same packet from another node first.
 
@@ -332,7 +334,7 @@ The number of messages waiting for confirmation at once is to the maximum number
 |---|---|
 | Transport | Sends a packet and returns true or false. Reports the largest packet size. Received packets are passed to the library with optional signal information. |
 | Clock | Returns a steadily increasing time in milliseconds |
-| Scheduler | Runs a callback after a delay with the option to cancel a callback. Also sleep the calling thread. The callbacks should be able to wake the sleeping thread |
+| Scheduler | Runs a callback after a delay with the option to cancel a callback |
 | Random numbers | Fills a buffer with secure random bytes |
 | Crypto | SHA256, HKDF-SHA256, Ed25519 (public key from seed, sign, verify), X25519 (make key, agree), AES-128-CCM (seal, open), memory wipe |
 | Identity and contacts | Loads and saves the seed. Looks up a contact by ID. Reads and writes the last handshake counter seen from a contact. Reads and writes this device's handshake counter. |
@@ -340,7 +342,7 @@ The number of messages waiting for confirmation at once is to the maximum number
 
 Settings chosen at build or start: node role, starting hop count, cache size, relay delay, confirmation copies and gap, all timeouts, maximum sessions, maximum chunks, maximum messages waiting for confirmation.
 
-A passive-only build needs the transport, clock, scheduler, random numbers and SHA256.
+A passive only build needs the transport, clock, scheduler, random numbers and SHA256.
 
 ## 11. Errors and drops
 

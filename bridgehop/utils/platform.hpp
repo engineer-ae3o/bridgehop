@@ -28,22 +28,22 @@ namespace bhop::platform {
 
 
     template<class T>
-    concept transport = requires(
-        T& type, std::span<const uint8_t> packet, void (*callback)(void*, std::span<const uint8_t>), void* ctx) {
-        // Transfer data over the physical layer.
-        { type.transmit(packet) };
-        // Since reception is an inherently asynchronous event, we register a callback that gets
-        // called when a packet is received, and the app passes a span to packet to our callback
-        // The library only calls this once at startup
-        { type.register_recv_cb(callback, ctx) };
-    };
+    concept transport =
+        requires(T& type, std::span<const uint8_t> packet, void (*callback)(void*, std::span<uint8_t>), void* ctx) {
+            // Transfer data over the physical layer.
+            { type.transmit(packet) };
+            // Since reception is an inherently asynchronous event, we register a callback that gets
+            // called when a packet is received, and the app passes a span to packet to our callback
+            // The library only calls this once at startup
+            { type.register_recv_cb(callback, ctx) };
+        };
 
     template<class T>
-    concept timers = requires(T&                         type,
-                              typename T::timer_handle_t timer,
-                              void (*callback)(void*, typename T::timer_handle_t),
-                              void*    ctx,
-                              uint32_t timeout_ms) {
+    concept timer = requires(T&                         type,
+                             typename T::timer_handle_t timer,
+                             void (*callback)(void*, typename T::timer_handle_t),
+                             void*    ctx,
+                             uint32_t timeout_ms) {
         // Register a callback to be called after a timeout. Returns the ID of the created timer.
         // The timer for the callback should be started immediately.
         { type.register_callback(callback, ctx, timeout_ms) } -> std::same_as<typename T::timer_handle_t>;
@@ -62,7 +62,6 @@ namespace bhop::platform {
         // the caller since those failure modes are invisible to the library and are implementation details.
         { type.read(file, rw_data, offset) };
         { type.write(file, ro_data, offset) };
-        { type.get_size(file) } -> std::same_as<size_t>;
     };
 
     template<class T>
@@ -138,9 +137,6 @@ namespace bhop::platform {
         requires tick<typename T::tick_type_t>;
         // Get the value of the system tick in milliseconds
         { T::now_ms() } -> std::same_as<typename T::tick_type_t>;
-        // Put the calling thread to sleep indefinitely till a callback wakes it up
-        // Only used in passive node builds
-        { T::sleep() };
         // Wipe a memory region to 0s securely. NOTE: Do NOT use memset from the stdlib
         { T::secure_memset(src) };
     };

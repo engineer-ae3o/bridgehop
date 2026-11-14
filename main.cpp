@@ -1,4 +1,5 @@
 #include "active/node.hpp"
+#include "passive/node.hpp"
 #include <print>
 #include <cstdlib>
 
@@ -102,12 +103,12 @@ struct others_t {
     }
 };
 
-template<bhop::platform::transport  transport_t,
-         bhop::platform::filesystem filesystem_t,
-         bhop::platform::timers     timers_t>
+template<bhop::platform::transport transport_t, bhop::platform::filesystem filesystem_t, bhop::platform::timer timers_t>
 using active_node_t = bhop::active::
     node_t<transport_t, filesystem_t, timers_t, others_t, others_t, others_t, others_t, others_t, others_t>;
 
+template<bhop::platform::transport transport_t, bhop::platform::timer timers_t>
+using passive_node_t = bhop::passive::node_t<transport_t, timers_t, others_t, others_t, others_t>;
 
 struct stateful {
 private:
@@ -120,7 +121,7 @@ public:
         (void)packet;
         (void)internal;
     }
-    void register_recv_cb(void (*callback)(void*, std::span<const uint8_t>), void* ctx) {
+    void register_recv_cb(void (*callback)(void*, std::span<uint8_t>), void* ctx) {
         (void)callback;
         (void)ctx;
         (void)internal;
@@ -163,7 +164,7 @@ public:
 
 static_assert(bhop::platform::transport<stateful>);
 static_assert(bhop::platform::filesystem<stateful>);
-static_assert(bhop::platform::timers<stateful>);
+static_assert(bhop::platform::timer<stateful>);
 static_assert(bhop::platform::aes_128_ccm<others_t>);
 static_assert(bhop::platform::ed25519<others_t>);
 static_assert(bhop::platform::x25519<others_t>);
@@ -172,14 +173,28 @@ static_assert(bhop::platform::sha256<others_t>);
 static_assert(bhop::platform::system<others_t>);
 
 int main() {
-    // Do nothing now. Just a check to make sure everything compiles fine.
-    active_node_t<stateful, stateful, stateful> node;
-    (void)node.init({});
-    (void)node.open({});
-    (void)node.add_contact({});
-    (void)node.delete_contact({});
-    (void)node.close({});
-    (void)node.deinit();
-    std::println("Active node size: {} bytes", sizeof(node));
+    // Do nothing for now. Just a check to make sure everything compiles fine.
+    {
+        active_node_t<stateful, stateful, stateful> node;
+        (void)node.init({});
+        (void)node.is_contact_stored({});
+        (void)node.add_contact({});
+        (void)node.open({});
+        (void)node.send({}, {});
+        (void)node.get_num_contacts();
+        (void)node.get_our_node_id();
+        (void)node.get_debug_counter();
+        (void)node.close({});
+        (void)node.delete_contact({});
+        (void)node.deinit();
+        std::println("Active node size: {} bytes", sizeof(node));
+    }
+    {
+        passive_node_t<stateful, stateful> node;
+        (void)node.init({});
+        (void)node.get_debug_counter();
+        (void)node.deinit();
+        std::println("Passive node size: {} bytes", sizeof(node));
+    }
     return EXIT_SUCCESS;
 }

@@ -4,7 +4,6 @@
 #include "utils/bhop_constants.hpp"
 #include "utils/platform.hpp"
 #include "utils/config.hpp"
-#include "utils/cache.hpp"
 #include "utils/types.hpp"
 
 #include <span>
@@ -26,6 +25,7 @@ namespace bhop::active {
             }
 
             // TODO: Send handshake
+            (void)m_sessions;
 
             return ERR_OK;
         }
@@ -36,11 +36,13 @@ namespace bhop::active {
             }
 
             // TODO: Send close packet
+            (void)m_sessions;
 
             return ERR_OK;
         }
 
-        error_t send(const bhop::node_id_t& peer, std::span<uint8_t> message, platform::transport auto& transport) {
+        error_t
+        send(const bhop::node_id_t& peer, std::span<const uint8_t> message, platform::transport auto& transport) {
             if (!has_with(peer)) {
                 // If a session doesn't exist with the peer, open one before attempting to send
                 if (auto ret = open(peer); ret != ERR_OK) {
@@ -57,19 +59,20 @@ namespace bhop::active {
 
         void process_packet(std::span<const uint8_t> packet) {
             (void)packet;
+            (void)m_sessions;
         }
 
         void close_all() {
             for (const auto& session : m_sessions) {
-                if (session.session_state != state_t::NONE) {
+                if (session.state != state_t::NONE) {
                     (void)close(session.peer_id);
                 }
             }
         }
 
-        [[nodiscard]] bool has_with(bhop::node_id_t peer) const {
-            return std::ranges::any_of(m_sessions, [&](auto session) {
-                return (session.session_state != state_t::NONE) && (session.peer_id == peer);
+        [[nodiscard]] bool has_with(const bhop::node_id_t& peer) const {
+            return std::ranges::any_of(m_sessions, [&](const auto& session) {
+                return (session.state != state_t::NONE) && (session.peer_id == peer);
             });
         }
 
@@ -82,7 +85,7 @@ namespace bhop::active {
         };
 
         struct session_data_t {
-            state_t         session_state{};
+            state_t         state{};
             bhop::node_id_t peer_id{};
         };
 

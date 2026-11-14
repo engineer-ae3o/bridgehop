@@ -11,14 +11,6 @@
 
 namespace bhop::active::types {
 
-    // Represents the type of a packet and how to interpret it
-    enum class packet_type_t : uint8_t {
-        DATA        = 0b00, // Packet is for regular message ciphertext chunks
-        HANDSHAKE   = 0b01, // Packet is for a handshake
-        MESSAGE_ACK = 0b10, // Packet is for a message delivery confirmation
-        CLOSE       = 0b11, // Packet is to close a sesson by a peer
-    };
-
     // The files being used by the protocol
     enum class file_t : uint8_t {
         CONFIG,   // Stores configuration data
