@@ -6,3 +6,4 @@ constParameterPointer
 useStlAlgorithm
 knownEmptyContainer
 unmatchedSuppression
+knownConditionTrueFalse
