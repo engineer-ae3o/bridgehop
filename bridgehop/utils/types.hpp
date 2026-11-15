@@ -56,4 +56,19 @@ namespace bhop::types {
         }
     }
 
+    // Reasons for closing a session
+    enum class close_reason_t : uint8_t {
+        CLOSED_BY_USER       = 0, // The session was closed by the application
+        IDLE_TIMEOUT         = 1, // The idle timeout and no message packet(s) was sent/received
+        EVICTED_FOR_SPACE    = 2, // The library ran out of memory and evicted a session to use for another
+        CONFIRMATION_TIMEOUT = 3, // The timeout for waiting for a message ack expired
+        OTHER                = 4, // Other/unknown/unspecifed reasons
+    };
+
+    // The files being used by active nodes
+    enum class file_t : uint8_t {
+        CONFIG,   // Stores configuration data
+        CONTACTS, // Stores all registered contacts and their handshake counter
+    };
+
 } // namespace bhop::types

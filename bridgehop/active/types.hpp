@@ -4,18 +4,13 @@
 #include "utils/bhop_constants.hpp"
 #include "utils/common.hpp"
 #include "utils/config.hpp"
+#include "utils/types.hpp"
 
 #include <cstdint>
 #include <variant>
 
 
 namespace bhop::active::types {
-
-    // The files being used by the protocol
-    enum class file_t : uint8_t {
-        CONFIG,   // Stores configuration data
-        CONTACTS, // Stores all registered contacts and their handshake counter
-    };
 
     // Event type passed to user callback
     enum class event_t : uint8_t {
@@ -27,17 +22,8 @@ namespace bhop::active::types {
         MESSAGE_TOO_LARGE,
     };
 
-    // Reasons for closing a session
-    enum class close_reason_t : uint8_t {
-        CLOSED_BY_USER       = 0, // The session was closed by the application
-        IDLE_TIMEOUT         = 1, // The idle timeout and no message packet(s) was sent/received
-        EVICTED_FOR_SPACE    = 2, // The library ran out of memory and evicted a session to use for another
-        CONFIRMATION_TIMEOUT = 3, // The timeout for waiting for a message ack expired
-        OTHER                = 4, // Other/unknown/unspecifed reasons
-    };
-
     // Holds the reason as to why a session was closed and the ID of the peer
-    using session_close_t = std::pair<bhop::node_id_t, close_reason_t>;
+    using session_close_t = std::pair<bhop::node_id_t, ::bhop::types::close_reason_t>;
 
     // Holds a span to a received message and the ID of the sender
     using msg_recv_data_t = std::pair<bhop::node_id_t, std::span<const uint8_t>>;

@@ -55,6 +55,7 @@ namespace bhop::active {
 
         using enum ::bhop::types::error_t;
         using error_t = ::bhop::types::error_t;
+        using file_t  = ::bhop::types::file_t;
 
         // Initialize the library as an active node
         error_t init(const config_t<transport, filesystem, timers>& config) {
@@ -74,8 +75,8 @@ namespace bhop::active {
                 one_time_setup();
             } else [[likely]] {
                 // Load the config file and contacts file header and cache them since not first boot
-                m_config.filesystem.read(types::file_t::CONFIG, utils::get_byte_span(m_device_identity), 0);
-                m_config.filesystem.read(types::file_t::CONTACTS, utils::get_byte_span(m_contacts_header), 0);
+                m_config.filesystem.read(file_t::CONFIG, utils::get_byte_span(m_device_identity), 0);
+                m_config.filesystem.read(file_t::CONTACTS, utils::get_byte_span(m_contacts_header), 0);
             }
 
             // Register our packet received callback
@@ -160,13 +161,13 @@ namespace bhop::active {
 
             // Construct the new contact and write back to the file with the index as the file offset
             const types::contact_slot_t contact = {.node_id = node_id, .handshake_counter = 0};
-            m_config.filesystem.write(types::file_t::CONTACTS,
+            m_config.filesystem.write(file_t::CONTACTS,
                                       utils::get_const_byte_span(contact),
                                       CONTACTS_FILE_SLOTS_OFFSET + (index.value() * sizeof(contact)));
 
             // Mark slot as used and write back header to the file
             m_contacts_header[index.value() / 8] |= 1UL << (index.value() % 8);
-            m_config.filesystem.write(types::file_t::CONTACTS, utils::get_const_byte_span(m_contacts_header), 0);
+            m_config.filesystem.write(file_t::CONTACTS, utils::get_const_byte_span(m_contacts_header), 0);
 
             return ERR_OK;
         }
@@ -259,8 +260,8 @@ namespace bhop::active {
             memcpy(m_device_identity.device_node_id.begin(), digest.begin(), m_device_identity.device_node_id.size());
 
             // We now have our complete device identity. Write back to the files
-            m_config.filesystem.write(types::file_t::CONFIG, utils::get_const_byte_span(m_device_identity), 0);
-            m_config.filesystem.write(types::file_t::CONTACTS, utils::get_const_byte_span(m_contacts_header), 0);
+            m_config.filesystem.write(file_t::CONFIG, utils::get_const_byte_span(m_device_identity), 0);
+            m_config.filesystem.write(file_t::CONTACTS, utils::get_const_byte_span(m_contacts_header), 0);
         }
 
         static void on_packet_reception(void* arg, std::span<uint8_t> packet) {
@@ -285,11 +286,15 @@ namespace bhop::active {
                 if (node->is_contact_stored(header->sender_id)) {
                     // Process packet since addressed to us and we know the sender
                     node->m_sessions.process_packet(packet);
+                } else {
+                    // We don't have the sender's ID saved. Drop
+                    node->m_debug_counter++;
+                    return;
                 }
-            } else {
-                // Retransmit packet since not addressed to us
-                utils::relay_packet<rng>(packet, node->m_config.transport, node->m_config.timer);
             }
+
+            // Retransmit packet since not addressed to us
+            utils::relay_packet<rng>(packet, node->m_config.transport, node->m_config.timer);
         }
     };
 

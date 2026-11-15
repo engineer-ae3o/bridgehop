@@ -2,7 +2,6 @@
 
 
 #include "utils/bhop_constants.hpp"
-#include "active/types.hpp"
 #include "utils/types.hpp"
 
 #include <bit>
@@ -53,7 +52,7 @@ namespace bhop::platform {
 
     template<class T>
     concept filesystem = requires(T&                       type,
-                                  active::types::file_t    file,
+                                  ::bhop::types::file_t    file,
                                   std::span<uint8_t>       rw_data,
                                   std::span<const uint8_t> ro_data,
                                   uint32_t                 offset) {
