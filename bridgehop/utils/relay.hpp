@@ -36,7 +36,7 @@ namespace bhop::utils {
 
         // Extract the version and TTL from the frame byte and validate them
         const uint8_t version   = (header->frame >> bhop::VERSION_BIT_POS) & bhop::VERSION_BIT_MASK;
-        const uint8_t hop_count = (header->frame >> bhop::HOP_COUNT_BIT_POS) & bhop::HOP_COUNT_BIT_MASK;
+        const uint8_t hop_count = (header->hop_count >> bhop::HOP_COUNT_BIT_POS) & bhop::HOP_COUNT_BIT_MASK;
         if (version != bhop::BRIDGEHOP_VERSION || hop_count > config::MAX_HOPS_PER_PACKET) {
             // Packet has an invalid/incompatible version and/or invalid hop count. Drop
             debug_counter++;
@@ -72,10 +72,18 @@ namespace bhop::utils {
         const auto type =
             static_cast<packet::type_t>((header->frame >> bhop::PACKET_TYPE_BIT_POS) & bhop::PACKET_TYPE_BIT_MASK);
         switch (type) {
-            case packet::type_t::DATA:
-                // No-op. Data packets are variable length and we can't validate that yet
+            case packet::type_t::MESSAGE_DATA:
+                // Data packets are variable length and we can't fully validate that yet
+                // But we can at least check that the packet size is greater the the metadata size
+                if (packet.size() <= bhop::DATA_PACKET_METADATA_SIZE) {
+                    debug_counter++;
+                    return true;
+                }
                 break;
-            case packet::type_t::HANDSHAKE:
+                // Packet data are similar for these two
+            case packet::type_t::HANDSHAKE_INITIATE:
+                [[fallthrough]];
+            case packet::type_t::HANDSHAKE_RESPOND:
                 if (packet.size() != bhop::HANDSHAKE_FULL_PACKET_SIZE) {
                     debug_counter++;
                     return true;
@@ -111,7 +119,7 @@ namespace bhop::utils {
             return;
         }
 
-        uint8_t hop_count = (header->frame >> bhop::HOP_COUNT_BIT_POS) & bhop::HOP_COUNT_BIT_MASK;
+        uint8_t hop_count = (header->hop_count >> bhop::HOP_COUNT_BIT_POS) & bhop::HOP_COUNT_BIT_MASK;
         if (hop_count == 0) {
             // Packet's TTL (hop count) is 0. Drop packet
             return;
@@ -119,8 +127,8 @@ namespace bhop::utils {
 
         // Decrement the packet's hop count, write back to the header and then retransmit the packet
         hop_count--;
-        header->frame = ((header->frame & ~(bhop::HOP_COUNT_BIT_MASK << bhop::HOP_COUNT_BIT_POS)) |
-                         static_cast<uint8_t>(hop_count << bhop::HOP_COUNT_BIT_POS));
+        header->hop_count = ((header->hop_count & ~(bhop::HOP_COUNT_BIT_MASK << bhop::HOP_COUNT_BIT_POS)) |
+                             static_cast<uint8_t>(hop_count << bhop::HOP_COUNT_BIT_POS));
 
         // Get a random delay to retransmit the packet after
         uint32_t random = 0;

@@ -2,6 +2,7 @@
 
 
 #include "utils/bhop_constants.hpp"
+#include "utils/platform.hpp"
 #include "utils/common.hpp"
 #include "utils/config.hpp"
 #include "utils/types.hpp"
@@ -62,6 +63,16 @@ namespace bhop::active::types {
     struct contact_slot_t {
         bhop::node_id_t node_id{};
         uint64_t        handshake_counter{};
+    };
+
+    // Configuration data for the active node
+    template<platform::transport transport_t, platform::filesystem filesystem_t, platform::timer timers_t>
+    struct config_t {
+        bool is_first_boot{};
+        void (*event_sink)(types::event_t, types::event_data_t){};
+        transport_t  transport{};
+        filesystem_t filesystem{};
+        timers_t     timer{};
     };
 
 } // namespace bhop::active::types

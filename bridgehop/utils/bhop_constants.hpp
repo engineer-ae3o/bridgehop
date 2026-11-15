@@ -19,25 +19,35 @@ namespace bhop::bhop {
     constexpr inline uint32_t         BRIDGEHOP_VERSION     = 1;
     constexpr inline std::string_view BRIDGEHOP_VERSION_STR = "v0.5.0";
 
-    // Bit positions of the various fields in the frame field of the packet header
+    // The constant used by BridgeHop for message acknowledgements
+    constexpr inline uint8_t BRIDGEHOP_CONSTANT = 0xA5;
+
+    // Bit positions of the various fields in the hop count field of the packet header
     constexpr inline uint32_t HOP_COUNT_BIT_POS  = 0;
     constexpr inline uint32_t HOP_COUNT_BIT_MASK = 0b1111;
 
-    constexpr inline uint32_t VERSION_BIT_POS  = 4;
-    constexpr inline uint32_t VERSION_BIT_MASK = 0b11;
+    constexpr inline uint32_t RESERVED_BIT_POS  = 4;
+    constexpr inline uint32_t RESERVED_BIT_MASK = 0b1111;
 
-    constexpr inline uint32_t PACKET_TYPE_BIT_POS  = 6;
-    constexpr inline uint32_t PACKET_TYPE_BIT_MASK = 0b11;
+    static_assert(((HOP_COUNT_BIT_MASK << HOP_COUNT_BIT_POS) | (RESERVED_BIT_MASK << RESERVED_BIT_POS)) ==
+                  std::numeric_limits<uint8_t>::max());
 
-    static_assert(((HOP_COUNT_BIT_MASK << HOP_COUNT_BIT_POS) | (VERSION_BIT_MASK << VERSION_BIT_POS) |
-                   (PACKET_TYPE_BIT_MASK << PACKET_TYPE_BIT_POS)) == std::numeric_limits<uint8_t>::max());
+    // Bit positions of the various fields in the frame field of the packet header
+    constexpr inline uint32_t VERSION_BIT_POS  = 0;
+    constexpr inline uint32_t VERSION_BIT_MASK = 0b1111;
+
+    constexpr inline uint32_t PACKET_TYPE_BIT_POS  = 4;
+    constexpr inline uint32_t PACKET_TYPE_BIT_MASK = 0b1111;
+
+    static_assert(((VERSION_BIT_MASK << VERSION_BIT_POS) | (PACKET_TYPE_BIT_MASK << PACKET_TYPE_BIT_POS)) ==
+                  std::numeric_limits<uint8_t>::max());
 
     // Sizes of the different packet types
-    constexpr inline uint32_t HEADER_PACKET_SIZE      = 41;
+    constexpr inline uint32_t HEADER_PACKET_SIZE      = 43;
     constexpr inline uint32_t HANDSHAKE_PACKET_SIZE   = 136;
-    constexpr inline uint32_t DATA_PACKET_SIZE        = 22;
-    constexpr inline uint32_t MESSAGE_ACK_PACKET_SIZE = 24;
-    constexpr inline uint32_t CLOSE_PACKET_SIZE       = 21;
+    constexpr inline uint32_t DATA_PACKET_SIZE        = 18;
+    constexpr inline uint32_t MESSAGE_ACK_PACKET_SIZE = 17;
+    constexpr inline uint32_t CLOSE_PACKET_SIZE       = 17;
 
     constexpr inline uint32_t HANDSHAKE_FULL_PACKET_SIZE   = HEADER_PACKET_SIZE + HANDSHAKE_PACKET_SIZE;
     constexpr inline uint32_t DATA_PACKET_METADATA_SIZE    = HEADER_PACKET_SIZE + DATA_PACKET_SIZE;

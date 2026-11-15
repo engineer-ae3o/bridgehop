@@ -16,12 +16,16 @@ namespace bhop::types {
         ERR_OK = 0,
         ERR_INVALID_ARG,
         ERR_INVALID_STATE,
-        ERR_SESSION_ALREADY_OPEN,
-        ERR_SESSION_FAILED_TO_OPEN,
+
+        // Contacts specific error codes
         ERR_CONTACT_ALREADY_EXISTS,
         ERR_CONTACT_NOT_EXIST,
         ERR_CONTACT_LIST_FULL,
-        ERR_BUSY,
+
+        // Session specific error codes
+        ERR_SESSION_PENDING,
+        ERR_SESSION_ALREADY_OPEN,
+        ERR_SESSION_FAILED_TO_OPEN,
         ERR_SESSION_ALREADY_EXIST_WITH_PEER,
         ERR_SESSION_NOT_EXIST_WITH_PEER,
     };
@@ -45,8 +49,8 @@ namespace bhop::types {
                 return "ERR_CONTACT_NOT_EXIST";
             case ERR_CONTACT_LIST_FULL:
                 return "ERR_CONTACT_LIST_FULL";
-            case ERR_BUSY:
-                return "ERR_BUSY";
+            case ERR_SESSION_PENDING:
+                return "ERR_SESSION_PENDING";
             case ERR_SESSION_ALREADY_EXIST_WITH_PEER:
                 return "ERR_SESSION_ALREADY_EXIST_WITH_PEER";
             case ERR_SESSION_NOT_EXIST_WITH_PEER:

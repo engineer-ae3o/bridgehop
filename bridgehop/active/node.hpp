@@ -22,15 +22,6 @@
 
 namespace bhop::active {
 
-    template<platform::transport transport_t, platform::filesystem filesystem_t, platform::timer timers_t>
-    struct config_t {
-        bool is_first_boot{};
-        void (*event_sink)(types::event_t, types::event_data_t){};
-        transport_t  transport{};
-        filesystem_t filesystem{};
-        timers_t     timer{};
-    };
-
     template<platform::transport   transport,
              platform::filesystem  filesystem,
              platform::timer       timers,
@@ -58,7 +49,7 @@ namespace bhop::active {
         using file_t  = ::bhop::types::file_t;
 
         // Initialize the library as an active node
-        error_t init(const config_t<transport, filesystem, timers>& config) {
+        error_t init(const types::config_t<transport, filesystem, timers>& config) {
             if (m_is_initialized) {
                 return ERR_INVALID_STATE;
             }
@@ -71,12 +62,7 @@ namespace bhop::active {
             m_config = config;
 
             // Initialize the sessions layer
-            m_sessions.init({
-                .event_sink = m_config.event_sink,
-                .transport  = m_config.transport,
-                .filesystem = m_config.filesystem,
-                .timer      = m_config.timer,
-            });
+            m_sessions.init(&m_config);
 
             if (m_config.is_first_boot) [[unlikely]] {
                 // Perform one time setup on first boot
@@ -226,7 +212,7 @@ namespace bhop::active {
         bool     m_is_initialized{};
         uint32_t m_debug_counter{};
 
-        config_t<transport, filesystem, timers> m_config{};
+        types::config_t<transport, filesystem, timers> m_config{};
 
         // The network dedupe cache of seen packet IDs
         dedupe::cache_t<system, config::DEDUPE_CACHE_SIZE> m_cache{};

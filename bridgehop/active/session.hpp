@@ -16,14 +16,6 @@
 
 namespace bhop::active {
 
-    template<platform::transport transport_t, platform::filesystem filesystem_t, platform::timer timers_t>
-    struct session_config_t {
-        void (*event_sink)(types::event_t, types::event_data_t){};
-        transport_t  transport{};
-        filesystem_t filesystem{};
-        timers_t     timer{};
-    };
-
     template<platform::transport   transport,
              platform::filesystem  filesystem,
              platform::timer       timers,
@@ -45,12 +37,12 @@ namespace bhop::active {
             ESTABLISHED,
         };
 
-        void init(const session_config_t<transport, filesystem, timers>& config) {
+        void init(const types::config_t<transport, filesystem, timers>* config) {
             m_config = config;
         }
 
         error_t open(const bhop::node_id_t& peer) {
-            if (has_session_with(peer)) {
+            if (get_session_state(peer) != state_t::NONE) {
                 return ERR_SESSION_ALREADY_EXIST_WITH_PEER;
             }
 
@@ -61,7 +53,7 @@ namespace bhop::active {
         }
 
         error_t close(const bhop::node_id_t& peer) {
-            if (!has_session_with(peer)) {
+            if (get_session_state(peer) == state_t::NONE) {
                 return ERR_SESSION_NOT_EXIST_WITH_PEER;
             }
 
@@ -72,11 +64,23 @@ namespace bhop::active {
         }
 
         error_t send(const bhop::node_id_t& peer, std::span<const uint8_t> message) {
-            if (!has_session_with(peer)) {
-                // If a session doesn't exist with the peer, open one before attempting to send
-                if (auto ret = open(peer); ret != ERR_OK) {
-                    return ret;
-                }
+            switch (get_session_state(peer)) {
+                case state_t::NONE:
+                    // If a session doesn't exist with the peer,
+                    // try to open one before attempting to send
+                    if (auto ret = open(peer); ret != ERR_OK) {
+                        return ret;
+                    }
+                    [[fallthrough]];
+                    // open is asynchronous, so it returns before the session is established.
+                    // It takes the session to a pending state on success, so we fall through safely
+                case state_t::PENDING:
+                    // The event sink will let the application know when the session gets established
+                    // or it fails so the application can retry to open a session or recall this function
+                    return ERR_SESSION_PENDING;
+                case state_t::ESTABLISHED:
+                    // Nothing to do here. Session already established
+                    break;
             }
 
             // TODO: Encrypt message, chunk and send
@@ -99,12 +103,6 @@ namespace bhop::active {
             system::secure_memset(utils::get_byte_span(m_sessions));
         }
 
-        [[nodiscard]] bool has_session_with(const bhop::node_id_t& peer) const {
-            return std::ranges::any_of(m_sessions, [&](const auto& session) {
-                return (session.state != state_t::NONE) && (session.peer_id == peer);
-            });
-        }
-
         state_t get_session_state(const bhop::node_id_t& peer) const {
             for (const auto& session : m_sessions) {
                 if (peer == session.peer_id) {
@@ -115,19 +113,21 @@ namespace bhop::active {
         }
 
     private:
-        bool m_is_initialized{};
-
-        session_config_t<transport, filesystem, timers> m_config{};
+        // A pointer to the config struct of the active node.
+        // Prevents us from copying secrets of the node.
+        const types::config_t<transport, filesystem, timers>* m_config = nullptr;
 
         struct tx_session_data_t {
             // Session data for transfers
             bhop::aes_nonce_t session_iv{};
             bhop::aes_key_t   session_key{};
-            // Counters incremented after a successful message send and ack sents
+            // Counters incremented after a successful message send and ack sent
             uint32_t ack_counter{};
             uint32_t msg_counter{};
-            // It holds the ciphertext we chunked
+            // It holds the ciphertext of the message to be chunked and transmitted
             std::array<uint8_t, config::MAX_MESSAGE_SIZE_BYTES> buffer{};
+            // Amount of the buffer used (size of the message) in bytes
+            uint32_t message_size{};
         };
 
         struct rx_session_data_t {
@@ -139,8 +139,11 @@ namespace bhop::active {
             uint32_t msg_counter{};
             // This holds the received ciphertext chunks from our peer
             std::array<uint8_t, config::MAX_MESSAGE_SIZE_BYTES> reassembly_buffer{};
-            // This holds the final message as plaintext after we have
+            // This holds the final message as plaintext after we have reassembled all the chunks and decrypted them
+            // It is valid till the all the chunks of a new message has arrived, so the app should most likely copy
             std::array<uint8_t, config::MAX_MESSAGE_SIZE_BYTES> message{};
+            // Amount of the buffer(s) used (size of the message) in bytes
+            uint32_t message_size{};
         };
 
         struct session_data_t {
