@@ -107,6 +107,7 @@ namespace bhop::utils {
     void relay_packet(std::span<uint8_t> packet, platform::transport auto& transport, platform::timer auto& timer) {
         auto* header = packet::get_header_of(packet);
         if (header == nullptr) {
+            // Invalid header. Drop
             return;
         }
 

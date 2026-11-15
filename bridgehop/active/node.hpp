@@ -70,6 +70,14 @@ namespace bhop::active {
             // Copy passed in configuration
             m_config = config;
 
+            // Initialize the sessions layer
+            m_sessions.init({
+                .event_sink = m_config.event_sink,
+                .transport  = m_config.transport,
+                .filesystem = m_config.filesystem,
+                .timer      = m_config.timer,
+            });
+
             if (m_config.is_first_boot) [[unlikely]] {
                 // Perform one time setup on first boot
                 one_time_setup();
@@ -136,7 +144,7 @@ namespace bhop::active {
                 return ERR_CONTACT_NOT_EXIST;
             }
 
-            return m_sessions.send(peer, msg, m_config.transport);
+            return m_sessions.send(peer, msg);
         }
 
         // NOTE: For recption of messages, a callback is registered in init(...) and that is called when a message is
@@ -230,7 +238,7 @@ namespace bhop::active {
         types::contacts_file_header_t m_contacts_header{};
 
         // Handles all events related to sessions
-        session_t m_sessions{};
+        session_t<transport, filesystem, timers, aes_128_ccm, ed25519, x25519, rng, sha256, system> m_sessions{};
 
         // Where the contact slots start in the contacts file
         static constexpr uint32_t CONTACTS_FILE_SLOTS_OFFSET = sizeof(types::contacts_file_header_t);
@@ -238,11 +246,11 @@ namespace bhop::active {
         void cleanup() {
             m_cache.erase();
             m_sessions.close_all();
-            m_config          = {};
-            m_debug_counter   = {};
-            m_device_identity = {};
-            m_contacts_header = {};
-            m_is_initialized  = false;
+            system::secure_memset(utils::get_byte_span(m_config));
+            system::secure_memset(utils::get_byte_span(m_debug_counter));
+            system::secure_memset(utils::get_byte_span(m_device_identity));
+            system::secure_memset(utils::get_byte_span(m_contacts_header));
+            m_is_initialized = false;
         }
 
         void one_time_setup() {

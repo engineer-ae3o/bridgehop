@@ -11,7 +11,7 @@ namespace bhop::config {
 
 
     // This file contains configurable constants used by this implementation of BridgeHop.
-    // They can be freely modified.
+    // Read the spec before modifying any of these.
 
 
     // Maximum hops per packet and dedupe cache parameters
@@ -30,7 +30,7 @@ namespace bhop::config {
     constexpr inline uint32_t MAX_DATA_SIZE_PER_PACKET = MAX_PACKET_SIZE - bhop::DATA_PACKET_METADATA_SIZE;
     constexpr inline uint32_t MAX_MESSAGE_SIZE_BYTES   = MAX_CHUNKS_PER_MESSAGE * MAX_DATA_SIZE_PER_PACKET;
 
-    // Maximum number of contacts that can be saved.
+    // Maximum number of contacts that can be saved
     constexpr inline uint32_t MAX_CONTACTS = 500;
 
     // Before a packet is retransmitted, it is made to wait a random delay between this interval
@@ -44,6 +44,7 @@ namespace bhop::config {
     constexpr inline uint32_t MESSAGE_ACK_TIMEOUT_MS  = 120 * 1000;
 
 
+    // Do NOT modify
     static_assert(MAX_HOPS_PER_PACKET < bhop::HOP_COUNT_BIT_MASK);
     static_assert(MAX_CHUNKS_PER_MESSAGE <= std::numeric_limits<uint8_t>::max());
 

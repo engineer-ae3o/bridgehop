@@ -14,29 +14,35 @@ namespace bhop::active::types {
 
     // Event type passed to user callback
     enum class event_t : uint8_t {
-        MESSAGE_INCOMPLETE,
-        MESSAGE_UNCONFIRMED,
-        MESSAGE_RECEIVED,
-        SESSION_FAILED_TO_START,
-        SESSION_CLOSED,
-        MESSAGE_TOO_LARGE,
+        // Session events
+        SESSION_FAILED_TO_OPEN, // We or a peer tried to initiate a session with the other, but failed
+        SESSION_OPENED,         // We were able to establish a connection/session with a peer
+        SESSION_CLOSED,         // The session we had with a peer was closed for whatever reason
+        // Message events
+        MESSAGE_INCOMPLETE, // We received packets for a message, but timed out before all chunks could be received
+        MESSAGE_UNCONFIRMED, // We sent a message, but did not receive an acknowledgement from our target before the timeoutpeer
+        MESSAGE_TOO_LARGE, // A peer tried sending a message to us, but its size was larger than our buffers
+        MESSAGE_SENT,      // We sent a message and received an acknowledgement from our target
+        MESSAGE_RECEIVED,  // We received a complete message from a
     };
 
-    // Holds the reason as to why a session was closed and the ID of the peer
+    // Holds the reason as to why a session was closed and the ID of the peer the session was closed with
     using session_close_t = std::pair<bhop::node_id_t, ::bhop::types::close_reason_t>;
 
     // Holds a span to a received message and the ID of the sender
     using msg_recv_data_t = std::pair<bhop::node_id_t, std::span<const uint8_t>>;
 
     // Data corresponding to the different events
-    using event_data_t =
-        std::variant<msg_recv_data_t, // The message received in MESSAGE_RECEIVED.
-                     session_close_t, // The ID of the node whose session with was closed in SESSION_CLOSED.
-                     bhop::node_id_t  // Also when a message received was incomplete in MESSAGE_INCOMPLETE.
-                                      // When the message sent wasn't confirmed by the target in MESSAGE_UNCONFIRMED.
-                                      // When we failed to establish a session with a peer in SESSION_FAILED_TO_START.
-                     // When we receive a packet from a message that would be too large in MESSAGE_TOO_LARGE.
-                     >;
+    using event_data_t = std::variant<
+        msg_recv_data_t, // The message received in MESSAGE_RECEIVED.
+        session_close_t, // The ID of the node whose session with was closed and the reason in SESSION_CLOSED.
+        bhop::node_id_t  // When a message "received" was incomplete in MESSAGE_INCOMPLETE.
+        // Also when a message we sent wasn't confirmed by the target in MESSAGE_UNCONFIRMED.
+        // Also when we fail to establish a session with a peer in SESSION_FAILED_TO_OPEN.
+        // Also when we establish a session with a peer in SESSION_OPENED.
+        // Also when we send a message to a peer successfully and the respond in MESSAGE_SENT.
+        // Also when we receive chunks from a message that would be too large in MESSAGE_TOO_LARGE.
+        >;
 
     // Data stored in the config file
     struct config_file_t {
