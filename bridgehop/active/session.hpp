@@ -36,7 +36,8 @@ namespace bhop::active {
     class session_t {
     public:
         using enum ::bhop::types::error_t;
-        using error_t = ::bhop::types::error_t;
+        using error_t     = ::bhop::types::error_t;
+        using tick_type_t = typename system::tick_type_t;
 
         enum class [[nodiscard]] state_t : uint8_t {
             NONE,
@@ -118,9 +119,37 @@ namespace bhop::active {
 
         session_config_t<transport, filesystem, timers> m_config{};
 
+        struct tx_session_data_t {
+            // Session data for transfers
+            bhop::aes_nonce_t session_iv{};
+            bhop::aes_key_t   session_key{};
+            // Counters incremented after a successful message send and ack sents
+            uint32_t ack_counter{};
+            uint32_t msg_counter{};
+            // It holds the ciphertext we chunked
+            std::array<uint8_t, config::MAX_MESSAGE_SIZE_BYTES> buffer{};
+        };
+
+        struct rx_session_data_t {
+            // Session data for reception
+            bhop::aes_nonce_t session_iv{};
+            bhop::aes_key_t   session_key{};
+            // Counters incremented after a successful message receive and ack received
+            uint32_t ack_counter{};
+            uint32_t msg_counter{};
+            // This holds the received ciphertext chunks from our peer
+            std::array<uint8_t, config::MAX_MESSAGE_SIZE_BYTES> reassembly_buffer{};
+            // This holds the final message as plaintext after we have
+            std::array<uint8_t, config::MAX_MESSAGE_SIZE_BYTES> message{};
+        };
+
         struct session_data_t {
-            state_t         state{};
-            bhop::node_id_t peer_id{};
+            bool              is_initiator{};
+            state_t           state{};
+            tick_type_t       timestamp{};
+            bhop::node_id_t   peer_id{};
+            tx_session_data_t transfer{};
+            rx_session_data_t receive{};
         };
 
         std::array<session_data_t, config::MAX_ACTIVE_SESSIONS> m_sessions{};
