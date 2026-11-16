@@ -19,6 +19,7 @@ namespace bhop::active {
     template<platform::transport   transport,
              platform::filesystem  filesystem,
              platform::timer       timers,
+             platform::mutex       mutex,
              platform::aes_128_ccm aes_128_ccm,
              platform::ed25519     ed25519,
              platform::x25519      x25519,
@@ -37,7 +38,7 @@ namespace bhop::active {
             ESTABLISHED,
         };
 
-        void init(const types::config_t<transport, filesystem, timers>* config) {
+        void init(const types::config_t<transport, filesystem, timers, mutex>* config) {
             m_config = config;
         }
 
@@ -115,7 +116,7 @@ namespace bhop::active {
     private:
         // A pointer to the config struct of the active node.
         // Prevents us from copying secrets of the node.
-        const types::config_t<transport, filesystem, timers>* m_config = nullptr;
+        const types::config_t<transport, filesystem, timers, mutex>* m_config = nullptr;
 
         struct direction_data_t {
             // Session key and IV data for transfers/reception

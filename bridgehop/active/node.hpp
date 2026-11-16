@@ -25,6 +25,7 @@ namespace bhop::active {
     template<platform::transport   transport,
              platform::filesystem  filesystem,
              platform::timer       timers,
+             platform::mutex       mutex,
              platform::aes_128_ccm aes_128_ccm,
              platform::ed25519     ed25519,
              platform::x25519      x25519,
@@ -49,7 +50,7 @@ namespace bhop::active {
         using file_t  = ::bhop::types::file_t;
 
         // Initialize the library as an active node
-        error_t init(const types::config_t<transport, filesystem, timers>& config) {
+        error_t init(const types::config_t<transport, filesystem, timers, mutex>& config) {
             if (m_is_initialized) {
                 return ERR_INVALID_STATE;
             }
@@ -218,7 +219,7 @@ namespace bhop::active {
         bool     m_is_initialized{};
         uint32_t m_debug_counter{};
 
-        types::config_t<transport, filesystem, timers> m_config{};
+        types::config_t<transport, filesystem, timers, mutex> m_config{};
 
         // The network dedupe cache of seen packet IDs
         dedupe::cache_t<system, config::DEDUPE_CACHE_SIZE> m_cache{};
@@ -230,7 +231,7 @@ namespace bhop::active {
         types::contacts_file_header_t m_contacts_header{};
 
         // Handles all events related to sessions
-        session_t<transport, filesystem, timers, aes_128_ccm, ed25519, x25519, rng, sha256, system> m_sessions{};
+        session_t<transport, filesystem, timers, mutex, aes_128_ccm, ed25519, x25519, rng, sha256, system> m_sessions{};
 
         // Where the contact slots start in the contacts file
         static constexpr uint32_t CONTACTS_FILE_SLOTS_OFFSET = sizeof(types::contacts_file_header_t);

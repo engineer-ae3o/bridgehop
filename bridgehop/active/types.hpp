@@ -20,11 +20,12 @@ namespace bhop::active::types {
         SESSION_OPENED,         // We were able to establish a connection/session with a peer
         SESSION_CLOSED,         // The session we had with a peer was closed for whatever reason
         // Message events
-        MESSAGE_INCOMPLETE, // We received packets for a message, but timed out before all chunks could be received
-        MESSAGE_UNCONFIRMED, // We sent a message, but did not receive an acknowledgement from our target before the timeoutpeer
-        MESSAGE_TOO_LARGE, // A peer tried sending a message to us, but its size was larger than our buffers
-        MESSAGE_SENT,      // We sent a message and received an acknowledgement from our target
-        MESSAGE_RECEIVED,  // We received a complete message from a peer
+        MESSAGE_INCOMPLETE,  // We received packets for a message, but timed out before all chunks could be received
+        MESSAGE_UNCONFIRMED, // We sent a message, but did not receive an acknowledgement from our target
+                             // before the timeout. In other words, the message failed to send.
+        MESSAGE_TOO_LARGE,   // A peer tried sending a message to us, but its size was larger than our buffers
+        MESSAGE_SENT,        // We sent a message and received an acknowledgement from our target
+        MESSAGE_RECEIVED,    // We received a complete message from a peer
     };
 
     // Holds the reason as to why a session was closed and the ID of the peer the session was closed with
@@ -66,13 +67,17 @@ namespace bhop::active::types {
     };
 
     // Configuration data for the active node
-    template<platform::transport transport_t, platform::filesystem filesystem_t, platform::timer timers_t>
+    template<platform::transport  transport_t,
+             platform::filesystem filesystem_t,
+             platform::timer      timers_t,
+             platform::mutex      mutex_t>
     struct config_t {
         bool is_first_boot{};
         void (*event_sink)(types::event_t, types::event_data_t){};
         transport_t  transport{};
         filesystem_t filesystem{};
         timers_t     timer{};
+        mutex_t      mutex{};
     };
 
 } // namespace bhop::active::types

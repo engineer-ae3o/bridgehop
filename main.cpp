@@ -103,12 +103,15 @@ struct others_t {
     }
 };
 
-template<bhop::platform::transport transport_t, bhop::platform::filesystem filesystem_t, bhop::platform::timer timers_t>
+template<bhop::platform::transport  transport_t,
+         bhop::platform::filesystem filesystem_t,
+         bhop::platform::timer      timers_t,
+         bhop::platform::mutex      mutex_t>
 using active_node_t = bhop::active::
-    node_t<transport_t, filesystem_t, timers_t, others_t, others_t, others_t, others_t, others_t, others_t>;
+    node_t<transport_t, filesystem_t, timers_t, mutex_t, others_t, others_t, others_t, others_t, others_t, others_t>;
 
-template<bhop::platform::transport transport_t, bhop::platform::timer timers_t>
-using passive_node_t = bhop::passive::node_t<transport_t, timers_t, others_t, others_t, others_t>;
+template<bhop::platform::transport transport_t, bhop::platform::timer timers_t, bhop::platform::mutex mutex_t>
+using passive_node_t = bhop::passive::node_t<transport_t, timers_t, mutex_t, others_t, others_t, others_t>;
 
 struct stateful {
 private:
@@ -127,20 +130,6 @@ public:
         (void)internal;
     }
 
-    // concept timers_t
-    using timer_handle_t = int;
-    timer_handle_t register_callback(void (*callback)(void*, timer_handle_t), void* ctx, uint32_t timeout_ms) {
-        (void)callback;
-        (void)ctx;
-        (void)timeout_ms;
-        (void)internal;
-        return 0;
-    }
-    void cancel_callback(timer_handle_t timer) {
-        (void)timer;
-        (void)internal;
-    }
-
     // concept filesystem_t
     using file_t = bhop::types::file_t;
     void read(file_t file, std::span<uint8_t> rw_data, uint32_t offset) {
@@ -155,16 +144,34 @@ public:
         (void)offset;
         (void)internal;
     }
-    size_t get_size(file_t file) {
-        (void)file;
+
+    // concept timers_t
+    using timer_handle_t = int;
+    timer_handle_t register_callback(void (*callback)(void*, timer_handle_t), void* ctx, uint32_t timeout_ms) {
+        (void)callback;
+        (void)ctx;
+        (void)timeout_ms;
         (void)internal;
         return 0;
+    }
+    void cancel_callback(timer_handle_t timer) {
+        (void)timer;
+        (void)internal;
+    }
+
+    // concept mutex_t
+    void take() {
+        (void)internal;
+    }
+    void give() {
+        (void)internal;
     }
 };
 
 static_assert(bhop::platform::transport<stateful>);
 static_assert(bhop::platform::filesystem<stateful>);
 static_assert(bhop::platform::timer<stateful>);
+static_assert(bhop::platform::mutex<stateful>);
 static_assert(bhop::platform::aes_128_ccm<others_t>);
 static_assert(bhop::platform::ed25519<others_t>);
 static_assert(bhop::platform::x25519<others_t>);
@@ -175,7 +182,7 @@ static_assert(bhop::platform::system<others_t>);
 int main() {
     // Do nothing for now. Just a check to make sure everything compiles fine.
     {
-        active_node_t<stateful, stateful, stateful> node;
+        active_node_t<stateful, stateful, stateful, stateful> node;
         (void)node.init({});
         (void)node.is_contact_stored({});
         (void)node.add_contact({});
@@ -190,7 +197,7 @@ int main() {
         std::println("Active node size: {} bytes", sizeof(node));
     }
     {
-        passive_node_t<stateful, stateful> node;
+        passive_node_t<stateful, stateful, stateful> node;
         (void)node.init({});
         (void)node.get_debug_counter();
         (void)node.deinit();

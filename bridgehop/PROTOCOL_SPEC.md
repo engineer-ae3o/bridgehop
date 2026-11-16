@@ -262,13 +262,13 @@ The nonce is the 12 byte IV XOR a 12 byte value built as:
 | 1 | type tag |
 | 4 | counter, little-endian |
 
-The type tag is the packet type value of the packet being sealed or opened:
+The type tag values chosen are arbitrary. We just need values to associate with the different nonces to give us unique nonces per type:
 
 | Packet | Type tag | Counter used |
 |---|---|---|
-| data | 0 | the data counter of that direction |
-| confirmation | 3 | the ack counter of that direction |
-| close | 4 | always 0 |
+| data | 0xAB | the data counter of that direction |
+| confirmation | 0xCD | the ack counter of that direction |
+| close | 0xEF | always 0 |
 
 **Counters**
 
@@ -277,7 +277,7 @@ The type tag is the packet type value of the packet being sealed or opened:
 - Counters are never sent. Both sides count in step, and a packet whose nonce does not match the receiver's counter fails its tag check. This is also how old and replayed packets are rejected.
 - The sender advances a counter immediately after it seals a packet with it, whether or not the packet is ever received or confirmed. The receiver advances a counter only after the tag check on the packet passes. A failed tag check changes no state.
 - The type tag is part of the nonce, so the data counter and the ack counter can hold the same value without ever making the same nonce. They count independently. A confirmation can therefore never be rejected because of the order in which it arrives relative to the chunks of a data message going the other way.
-- A close packet always uses tag 4 and counter 0. At most one close packet is ever sent with a given set of session keys, because the keys are erased as soon as it is sent. The nonce is therefore never used twice with the same key. A close packet does not depend on the state of any counter, so the peer can open it even if the counters of the two sides are out of step.
+- A close packet always uses tag value 0xEF and counter 0. At most one close packet is ever sent with a given set of session keys, because the keys are erased as soon as it is sent. The nonce is therefore never used twice with the same key. A close packet does not depend on the state of any counter, so the peer can open it even if the counters of the two sides are out of step.
 - The two directions have their own keys and IVs, so their counters do not interact.
 - A (key, nonce) pair MUST NEVER be used twice.
 - A node MUST start a new handshake before either of its send counters reaches 4,294,967,295 (moot for most applications).
@@ -302,9 +302,9 @@ A node sends a close when:
 - the session is evicted to free a slot
 - a message goes unconfirmed (section 9)
 
-The close packet is sealed with the send key, tag 4 and counter 0 (section 7.3). It carries the reason, encrypted and authenticated (5.5).
+The close packet is sealed with the send key, tag 0xEF and counter 0 (section 7.3). It carries the reason, encrypted and authenticated (5.5).
 
-When a node receives a close packet, it checks the tag under the session's receive key, tag 4 and counter 0. If it passes:
+When a node receives a close packet, it checks the tag under the session's receive key, tag 0xEF and counter 0. If it passes:
 
 1. The session is erased.
 2. Half-assembled messages from that peer are discarded and the application is told.

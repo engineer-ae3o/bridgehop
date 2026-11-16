@@ -21,6 +21,7 @@ namespace bhop::passive {
 
     template<platform::transport transport,
              platform::timer     timer,
+             platform::mutex     mutex,
              platform::rng       rng,
              platform::sha256    sha256,
              platform::system    system>

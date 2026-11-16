@@ -64,6 +64,14 @@ namespace bhop::platform {
     };
 
     template<class T>
+    concept mutex = requires(T& type) {
+        // Should block indefinitely till the mutex is released
+        { type.take() };
+        // Straightforward. Releases the taken mutex
+        { type.give() };
+    };
+
+    template<class T>
     concept aes_128_ccm = requires(const bhop::aes_key_t&      key,
                                    const bhop::aes_nonce_t&    nonce,
                                    std::span<const uint8_t>    aad,
