@@ -87,7 +87,7 @@ Packet types:
 
 Rules:
 
-- The hop count is 0 to 10. The starting value is configurable (the default of 10). A received value above this max hop count is dropped as corrupted.
+- The hop count is 0 to 10 (configurable). A received value above this max hop count is dropped as corrupted.
 - A relay changes only the hop count bits of byte 0. It passes the reserved bits of byte 0 on unchanged.
 - A version 1 node sets the reserved bits of byte 0 to 0 and ignores their value on receipt. Because nothing covers them, they can be used freely by later versions.
 - A packet with an unknown or unsupported version, or a packet type that is not assigned, is dropped and not relayed.
@@ -110,14 +110,14 @@ Used by both handshake types (initiator and responder).
 
 The handshake counter is a number saved in flash on each device. It only increases. Each node saves the highest handshake counter seen from each contact. If the handshake fails, the application decides whether to retry.
 
-The Ed25519 signature covers, in order:
+The sender's Ed25519 signature covers, in order:
 
-1. the type and version byte
+1. the packet type and version byte
 2. the reserved byte
 3. sender ID
 4. target ID
-5. ephemeral X25519 public key
-6. the sender's handshake counter
+5. the sender's handshake counter
+6. the sender's ephemeral X25519 public key
 
 Covering the type byte ties the signature to the role of the packet, so a captured initiator handshake cannot be replayed as a responder handshake or the other way round.
 
