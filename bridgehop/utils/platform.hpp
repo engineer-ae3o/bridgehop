@@ -1,7 +1,6 @@
 #pragma once
 
 
-#include "utils/bhop_constants.hpp"
 #include "utils/types.hpp"
 
 #include <bit>
@@ -20,11 +19,9 @@
 
 namespace bhop::platform {
 
-
     // The protocol spec enforces a byte order of little endian
     // This library only supports little endian systems, which is most microcontrollers
     static_assert(std::endian::native == std::endian::little);
-
 
     template<class T>
     concept transport =
@@ -51,11 +48,8 @@ namespace bhop::platform {
     };
 
     template<class T>
-    concept filesystem = requires(T&                       type,
-                                  ::bhop::types::file_t    file,
-                                  std::span<uint8_t>       rw_data,
-                                  std::span<const uint8_t> ro_data,
-                                  uint32_t                 offset) {
+    concept filesystem = requires(
+        T& type, types::file_t file, std::span<uint8_t> rw_data, std::span<const uint8_t> ro_data, uint32_t offset) {
         // Read and write into files used by this library. By the time the application calls into this
         // library, these files should have already been opened. Errors on file ops should be handled by
         // the caller since those failure modes are invisible to the library and are implementation details.
@@ -72,13 +66,13 @@ namespace bhop::platform {
     };
 
     template<class T>
-    concept aes_128_ccm = requires(const bhop::aes_key_t&      key,
-                                   const bhop::aes_nonce_t&    nonce,
-                                   std::span<const uint8_t>    aad,
-                                   const bhop::aes_auth_tag_t& auth_tag_input,
-                                   bhop::aes_auth_tag_t&       auth_tag_output,
-                                   std::span<const uint8_t>    input,
-                                   std::span<uint8_t>          output) {
+    concept aes_128_ccm = requires(const types::aes_key_t&      key,
+                                   const types::aes_nonce_t&    nonce,
+                                   std::span<const uint8_t>     aad,
+                                   const types::aes_auth_tag_t& auth_tag_input,
+                                   types::aes_auth_tag_t&       auth_tag_output,
+                                   std::span<const uint8_t>     input,
+                                   std::span<uint8_t>           output) {
         // Encrypt data with AES-128-CCM and get the authentication tag
         // input is the plaintext and output is the ciphertext
         { T::encrypt(key, nonce, aad, auth_tag_output, input, output) };
@@ -88,12 +82,12 @@ namespace bhop::platform {
     };
 
     template<class T>
-    concept ed25519 = requires(const bhop::ed25519_seed_t&      seed,
-                               std::span<const uint8_t>         data,
-                               bhop::ed25519_key_t&             pub_key_output,
-                               const bhop::ed25519_key_t&       peer_pub_key,
-                               const bhop::ed25519_signature_t& signature_input,
-                               bhop::ed25519_signature_t&       signature_output) {
+    concept ed25519 = requires(const types::ed25519_seed_t&      seed,
+                               std::span<const uint8_t>          data,
+                               types::ed25519_key_t&             pub_key_output,
+                               const types::ed25519_key_t&       peer_pub_key,
+                               const types::ed25519_signature_t& signature_input,
+                               types::ed25519_signature_t&       signature_output) {
         // Derive the public key from the node's seed
         { T::get_pub_key_from_seed(seed, pub_key_output) };
         // The API takes in the seed and handles the derivation of the public
@@ -105,7 +99,7 @@ namespace bhop::platform {
     };
 
     template<class T>
-    concept x25519 = requires(bhop::x25519_key_t& output, const bhop::x25519_key_t& input) {
+    concept x25519 = requires(types::x25519_key_t& output, const types::x25519_key_t& input) {
         // Generate a session's ECDHE keys
         // The first parameter is our public key, the second is our private key
         { T::generate_keys(output, output) };
@@ -122,12 +116,12 @@ namespace bhop::platform {
     };
 
     template<class T>
-    concept sha256 = requires(std::span<const uint8_t>  data,
-                              bhop::sha256_digest_t&    digest,
-                              std::span<const uint8_t>  salt,
-                              std::span<const uint8_t>  info,
-                              const bhop::x25519_key_t& ikm,
-                              bhop::sha256_hkdf_t&      hkdf_output) {
+    concept sha256 = requires(std::span<const uint8_t>   data,
+                              types::sha256_digest_t&    digest,
+                              std::span<const uint8_t>   salt,
+                              std::span<const uint8_t>   info,
+                              const types::x25519_key_t& ikm,
+                              types::sha256_hkdf_t&      hkdf_output) {
         // Hash data with SHA256
         { T::hash(data, digest) };
         // Expand the X25519 shared secret into the data to serve as the session keys

@@ -1,9 +1,7 @@
 #pragma once
 
 
-#include "utils/bhop_constants.hpp"
-#include "utils/common.hpp"
-#include "utils/config.hpp"
+#include "utils/constants.hpp"
 
 #include <cstdint>
 #include <variant>
@@ -82,6 +80,28 @@ namespace bhop::types {
     enum class file_t : uint8_t {
         CONFIG,   // Stores configuration data
         CONTACTS, // Stores all registered contacts and their handshake counter
+    };
+
+    // Useful aliases
+    using node_id_t   = std::array<uint8_t, constants::NODE_ID_LEN_BYTES>;
+    using packet_id_t = std::array<uint8_t, constants::PACKET_ID_LEN_BYTES>;
+
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
+    using sha256_digest_t = std::array<uint8_t, 256 / 8>;
+    using sha256_hkdf_t   = std::array<uint8_t, constants::HKDF_OUTPUT_LEN_BYTES>;
+
+    using aes_key_t      = std::array<uint8_t, constants::AES_KEY_LEN_BYTES>;
+    using aes_nonce_t    = std::array<uint8_t, constants::AES_NONCE_LEN_BYTES>;
+    using aes_auth_tag_t = std::array<uint8_t, constants::AES_AUTH_TAG_LEN_BYTES>;
+
+    using x25519_key_t   = std::array<uint8_t, constants::X25519_KEY_LEN_BYTES>;
+    using ed25519_key_t  = std::array<uint8_t, constants::Ed25519_KEY_LEN_BYTES>;
+    using ed25519_seed_t = std::array<uint8_t, constants::Ed25519_SEED_LEN_BYTES>;
+
+    // The EdDSA (R, S) signature
+    struct [[__gnu__::__packed__]] ed25519_signature_t {
+        std::array<uint8_t, constants::Ed25519_SIGNATURE_HALF_LEN_BYTES> R{};
+        std::array<uint8_t, constants::Ed25519_SIGNATURE_HALF_LEN_BYTES> S{};
     };
 
 } // namespace bhop::types

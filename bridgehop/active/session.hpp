@@ -1,7 +1,7 @@
 #pragma once
 
 
-#include "utils/bhop_constants.hpp"
+#include "utils/constants.hpp"
 #include "utils/platform.hpp"
 #include "utils/config.hpp"
 #include "utils/common.hpp"
@@ -28,8 +28,6 @@ namespace bhop::active {
              platform::system      system>
     class session_t {
     public:
-        using enum ::bhop::types::error_t;
-        using error_t     = ::bhop::types::error_t;
         using tick_type_t = typename system::tick_type_t;
 
         enum class [[nodiscard]] state_t : uint8_t {
@@ -38,47 +36,47 @@ namespace bhop::active {
             ESTABLISHED,
         };
 
-        void init(const types::config_t<transport, filesystem, timers, mutex>* config) {
+        void init(const config_t<transport, filesystem, timers, mutex>* config) {
             m_config = config;
         }
 
-        error_t open(const bhop::node_id_t& peer) {
+        types::error_t open(const types::node_id_t& peer) {
             if (get_session_state(peer) != state_t::NONE) {
-                return ERR_SESSION_ALREADY_EXIST_WITH_PEER;
+                return types::error_t::ERR_SESSION_ALREADY_EXIST_WITH_PEER;
             }
 
             // TODO: Send handshake packet
             (void)m_sessions;
 
-            return ERR_OK;
+            return types::error_t::ERR_OK;
         }
 
-        error_t close(const bhop::node_id_t& peer) {
+        types::error_t close(const types::node_id_t& peer) {
             if (get_session_state(peer) == state_t::NONE) {
-                return ERR_SESSION_NOT_EXIST_WITH_PEER;
+                return types::error_t::ERR_SESSION_NOT_EXIST_WITH_PEER;
             }
 
             // TODO: Send close packet
             (void)m_sessions;
 
-            return ERR_OK;
+            return types::error_t::ERR_OK;
         }
 
-        error_t send(const bhop::node_id_t& peer, std::span<const uint8_t> message) {
+        types::error_t send(const types::node_id_t& peer, std::span<const uint8_t> message) {
             switch (get_session_state(peer)) {
                 case state_t::NONE:
                     // If a session doesn't exist with the peer,
                     // try to open one before attempting to send
-                    if (auto ret = open(peer); ret != ERR_OK) {
+                    if (auto ret = open(peer); ret != types::error_t::ERR_OK) {
                         return ret;
                     }
-                    [[fallthrough]];
                     // open is asynchronous, so it returns before the session is established.
                     // It takes the session to a pending state on success, so we fall through safely
+                    [[fallthrough]];
                 case state_t::PENDING:
                     // The event sink will let the application know when the session gets established
                     // or it fails so the application can retry to open a session or recall this function
-                    return ERR_SESSION_PENDING;
+                    return types::error_t::ERR_SESSION_PENDING;
                 case state_t::ESTABLISHED:
                     // Nothing to do here. Session already established
                     break;
@@ -87,7 +85,7 @@ namespace bhop::active {
             // TODO: Encrypt message, chunk and send
             (void)message;
 
-            return ERR_OK;
+            return types::error_t::ERR_OK;
         }
 
         void process_packet(std::span<const uint8_t> packet) {
@@ -104,7 +102,7 @@ namespace bhop::active {
             system::secure_memset(utils::get_byte_span(m_sessions));
         }
 
-        state_t get_session_state(const bhop::node_id_t& peer) const {
+        state_t get_session_state(const types::node_id_t& peer) const {
             for (const auto& session : m_sessions) {
                 if (peer == session.peer_id) {
                     return session.state;
@@ -116,12 +114,12 @@ namespace bhop::active {
     private:
         // A pointer to the config struct of the active node.
         // Prevents us from copying secrets of the node.
-        const types::config_t<transport, filesystem, timers, mutex>* m_config = nullptr;
+        const config_t<transport, filesystem, timers, mutex>* m_config = nullptr;
 
         struct direction_data_t {
             // Session key and IV data for transfers/reception
-            bhop::aes_nonce_t session_iv{};
-            bhop::aes_key_t   session_key{};
+            types::aes_nonce_t session_iv{};
+            types::aes_key_t   session_key{};
             // Counters incremented after a successful message and ack send/receive
             uint32_t ack_counter{};
             uint32_t msg_counter{};
@@ -145,7 +143,7 @@ namespace bhop::active {
             // Time of last valid activity
             tick_type_t timestamp{};
             // ID of the node we have this session with
-            bhop::node_id_t peer_id{};
+            types::node_id_t peer_id{};
             // Session direction specific data. Allows for bidirectional traffic
             direction_data_t transfer{};
             direction_data_t receive{};

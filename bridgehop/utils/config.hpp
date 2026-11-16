@@ -1,7 +1,7 @@
 #pragma once
 
 
-#include "utils/bhop_constants.hpp"
+#include "utils/constants.hpp"
 
 #include <limits>
 #include <cstdint>
@@ -32,7 +32,7 @@ namespace bhop::config {
     constexpr inline uint32_t MAX_PACKET_SIZE = 255;
 
     // The maximum message size allowed
-    constexpr inline uint32_t MAX_DATA_SIZE_PER_PACKET = MAX_PACKET_SIZE - bhop::DATA_PACKET_METADATA_SIZE;
+    constexpr inline uint32_t MAX_DATA_SIZE_PER_PACKET = MAX_PACKET_SIZE - constants::DATA_PACKET_METADATA_SIZE;
     constexpr inline uint32_t MAX_MESSAGE_SIZE_BYTES   = MAX_CHUNKS_PER_MESSAGE * MAX_DATA_SIZE_PER_PACKET;
 
     // Maximum number of contacts that can be saved
@@ -50,13 +50,13 @@ namespace bhop::config {
 
 
     // Do NOT modify
-    static_assert(MAX_HOPS_PER_PACKET < bhop::HOP_COUNT_BIT_MASK);
+    static_assert(MAX_HOPS_PER_PACKET < constants::HOP_COUNT_BIT_MASK);
     static_assert(MAX_CHUNKS_PER_MESSAGE <= std::numeric_limits<uint8_t>::max());
 
-    static_assert(MAX_PACKET_SIZE > bhop::HANDSHAKE_FULL_PACKET_SIZE);
-    static_assert(MAX_PACKET_SIZE > bhop::DATA_PACKET_METADATA_SIZE);
-    static_assert(MAX_PACKET_SIZE > bhop::MESSAGE_ACK_FULL_PACKET_SIZE);
-    static_assert(MAX_PACKET_SIZE > bhop::CLOSE_FULL_PACKET_SIZE);
+    static_assert(MAX_PACKET_SIZE > constants::HANDSHAKE_FULL_PACKET_SIZE);
+    static_assert(MAX_PACKET_SIZE > constants::DATA_PACKET_METADATA_SIZE);
+    static_assert(MAX_PACKET_SIZE > constants::MESSAGE_ACK_FULL_PACKET_SIZE);
+    static_assert(MAX_PACKET_SIZE > constants::CLOSE_FULL_PACKET_SIZE);
 
 
 } // namespace bhop::config

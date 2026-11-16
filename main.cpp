@@ -6,12 +6,12 @@
 
 struct others_t {
     // concept aes_128_ccm_t
-    static void encrypt(const bhop::bhop::aes_key_t&   key,
-                        const bhop::bhop::aes_nonce_t& nonce,
-                        std::span<const uint8_t>       aad,
-                        bhop::bhop::aes_auth_tag_t&    auth_tag_input,
-                        std::span<const uint8_t>       input,
-                        std::span<uint8_t>             output) {
+    static void encrypt(const bhop::types::aes_key_t&   key,
+                        const bhop::types::aes_nonce_t& nonce,
+                        std::span<const uint8_t>        aad,
+                        bhop::types::aes_auth_tag_t&    auth_tag_input,
+                        std::span<const uint8_t>        input,
+                        std::span<uint8_t>              output) {
         (void)key;
         (void)nonce;
         (void)aad;
@@ -19,12 +19,12 @@ struct others_t {
         (void)input;
         (void)output;
     }
-    static bool decrypt(const bhop::bhop::aes_key_t&      key,
-                        const bhop::bhop::aes_nonce_t&    nonce,
-                        std::span<const uint8_t>          aad,
-                        const bhop::bhop::aes_auth_tag_t& auth_tag_input,
-                        std::span<uint8_t>                output,
-                        std::span<const uint8_t>          input) {
+    static bool decrypt(const bhop::types::aes_key_t&      key,
+                        const bhop::types::aes_nonce_t&    nonce,
+                        std::span<const uint8_t>           aad,
+                        const bhop::types::aes_auth_tag_t& auth_tag_input,
+                        std::span<uint8_t>                 output,
+                        std::span<const uint8_t>           input) {
         (void)key;
         (void)nonce;
         (void)aad;
@@ -35,21 +35,21 @@ struct others_t {
     }
 
     // concept ed25519_t
-    static void get_pub_key_from_seed(const bhop::bhop::ed25519_seed_t& seed,
-                                      bhop::bhop::ed25519_key_t&        pub_key_output) {
+    static void get_pub_key_from_seed(const bhop::types::ed25519_seed_t& seed,
+                                      bhop::types::ed25519_key_t&        pub_key_output) {
         (void)seed;
         (void)pub_key_output;
     }
-    static void generate_signature(const bhop::bhop::ed25519_seed_t&      seed,
-                                   std::span<const uint8_t>               data,
-                                   const bhop::bhop::ed25519_signature_t& signature_output) {
+    static void generate_signature(const bhop::types::ed25519_seed_t&      seed,
+                                   std::span<const uint8_t>                data,
+                                   const bhop::types::ed25519_signature_t& signature_output) {
         (void)seed;
         (void)data;
         (void)signature_output;
     }
-    static bool verify_signature(const bhop::bhop::ed25519_key_t&       peer_pub_key,
-                                 std::span<const uint8_t>               data,
-                                 const bhop::bhop::ed25519_signature_t& signature_input) {
+    static bool verify_signature(const bhop::types::ed25519_key_t&       peer_pub_key,
+                                 std::span<const uint8_t>                data,
+                                 const bhop::types::ed25519_signature_t& signature_input) {
         (void)peer_pub_key;
         (void)data;
         (void)signature_input;
@@ -57,13 +57,13 @@ struct others_t {
     }
 
     // concept x25519_t
-    static void generate_keys(bhop::bhop::x25519_key_t& pub, bhop::bhop::x25519_key_t& priv) {
+    static void generate_keys(bhop::types::x25519_key_t& pub, bhop::types::x25519_key_t& priv) {
         (void)pub;
         (void)priv;
     }
-    static bool get_shared_secret(const bhop::bhop::x25519_key_t& peer_pub,
-                                  const bhop::bhop::x25519_key_t& our_priv,
-                                  bhop::bhop::x25519_key_t&       secret) {
+    static bool get_shared_secret(const bhop::types::x25519_key_t& peer_pub,
+                                  const bhop::types::x25519_key_t& our_priv,
+                                  bhop::types::x25519_key_t&       secret) {
         (void)peer_pub;
         (void)our_priv;
         (void)secret;
@@ -76,14 +76,14 @@ struct others_t {
     }
 
     // concept sha256_t
-    static void hash(std::span<const uint8_t> data, bhop::bhop::sha256_digest_t& digest) {
+    static void hash(std::span<const uint8_t> data, bhop::types::sha256_digest_t& digest) {
         (void)data;
         (void)digest;
     }
-    static void hkdf(std::span<const uint8_t>        salt,
-                     std::span<const uint8_t>        info_str,
-                     const bhop::bhop::x25519_key_t& ikm,
-                     bhop::bhop::sha256_hkdf_t&      hkdf_output) {
+    static void hkdf(std::span<const uint8_t>         salt,
+                     std::span<const uint8_t>         info_str,
+                     const bhop::types::x25519_key_t& ikm,
+                     bhop::types::sha256_hkdf_t&      hkdf_output) {
         (void)salt;
         (void)info_str;
         (void)ikm;

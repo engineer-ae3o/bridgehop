@@ -7,7 +7,7 @@
 #include <string_view>
 
 
-namespace bhop::bhop {
+namespace bhop::constants {
 
 
     // This file contains constants from the protocol specification.
@@ -71,27 +71,4 @@ namespace bhop::bhop {
     constexpr inline uint32_t Ed25519_SIGNATURE_HALF_LEN_BYTES = 32;
 
 
-    // Useful aliases
-    using node_id_t   = std::array<uint8_t, NODE_ID_LEN_BYTES>;
-    using packet_id_t = std::array<uint8_t, PACKET_ID_LEN_BYTES>;
-
-    // NOLINTNEXTLINE(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
-    using sha256_digest_t = std::array<uint8_t, 256 / 8>;
-    using sha256_hkdf_t   = std::array<uint8_t, bhop::HKDF_OUTPUT_LEN_BYTES>;
-
-    using aes_key_t      = std::array<uint8_t, AES_KEY_LEN_BYTES>;
-    using aes_nonce_t    = std::array<uint8_t, AES_NONCE_LEN_BYTES>;
-    using aes_auth_tag_t = std::array<uint8_t, AES_AUTH_TAG_LEN_BYTES>;
-
-    using x25519_key_t   = std::array<uint8_t, X25519_KEY_LEN_BYTES>;
-    using ed25519_key_t  = std::array<uint8_t, Ed25519_KEY_LEN_BYTES>;
-    using ed25519_seed_t = std::array<uint8_t, Ed25519_SEED_LEN_BYTES>;
-
-    // The EdDSA (R, S) signature
-    struct [[__gnu__::__packed__]] ed25519_signature_t {
-        std::array<uint8_t, Ed25519_SIGNATURE_HALF_LEN_BYTES> R{};
-        std::array<uint8_t, Ed25519_SIGNATURE_HALF_LEN_BYTES> S{};
-    };
-
-
-} // namespace bhop::bhop
+} // namespace bhop::constants

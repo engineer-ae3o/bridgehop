@@ -1,7 +1,7 @@
 #pragma once
 
 
-#include "utils/bhop_constants.hpp"
+#include "utils/constants.hpp"
 #include "utils/platform.hpp"
 #include "utils/packet.hpp"
 #include "utils/cache.hpp"
@@ -35,9 +35,9 @@ namespace bhop::utils {
         }
 
         // Extract the version and TTL and validate them
-        const uint8_t version   = (header->frame >> bhop::VERSION_BIT_POS) & bhop::VERSION_BIT_MASK;
-        const uint8_t hop_count = (header->hop_count >> bhop::HOP_COUNT_BIT_POS) & bhop::HOP_COUNT_BIT_MASK;
-        if (version != bhop::BRIDGEHOP_VERSION || hop_count > config::MAX_HOPS_PER_PACKET) {
+        const uint8_t version   = (header->frame >> constants::VERSION_BIT_POS) & constants::VERSION_BIT_MASK;
+        const uint8_t hop_count = (header->hop_count >> constants::HOP_COUNT_BIT_POS) & constants::HOP_COUNT_BIT_MASK;
+        if (version != constants::BRIDGEHOP_VERSION || hop_count > config::MAX_HOPS_PER_PACKET) {
             // Packet has an invalid/incompatible version and/or invalid hop count. Drop
             debug_counter++;
             return true;
@@ -50,14 +50,14 @@ namespace bhop::utils {
         // "The packet ID is the first 8 bytes of SHA256(sender ID || target ID || payload).
         // The data to be hashed is already contiguous from a valid received packet."
         // This means we can move the span pointer by the size of the frame byte and packet ID safely
-        constexpr uint32_t size_to_skip = sizeof(uint8_t) + sizeof(bhop::packet_id_t);
+        constexpr uint32_t size_to_skip = sizeof(uint8_t) + sizeof(types::packet_id_t);
 
-        bhop::sha256_digest_t digest;
+        types::sha256_digest_t digest;
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
         sha256::hash({(packet.data() + size_to_skip), (packet.size() - size_to_skip)}, digest);
 
         // The packet ID is the first 8 bytes of the SHA256 of the entire payload excluding the frame byte
-        bhop::packet_id_t rederived_packet_id;
+        types::packet_id_t rederived_packet_id;
         std::memcpy(rederived_packet_id.data(), digest.data(), rederived_packet_id.size());
 
         // The packet ID we derived must match the one in the header
@@ -69,13 +69,13 @@ namespace bhop::utils {
 
         // Extra safety check. Not required by the spec, but is safe to add
         // Validate the length of the packet for the different types where we know can only have a fixed size
-        const auto type =
-            static_cast<packet::type_t>((header->frame >> bhop::PACKET_TYPE_BIT_POS) & bhop::PACKET_TYPE_BIT_MASK);
+        const auto type = static_cast<packet::type_t>((header->frame >> constants::PACKET_TYPE_BIT_POS) &
+                                                      constants::PACKET_TYPE_BIT_MASK);
         switch (type) {
             case packet::type_t::MESSAGE_DATA:
                 // Data packets are variable length and we can't fully validate that yet
                 // But we can at least check that the packet size is greater the the metadata size
-                if (packet.size() <= bhop::DATA_PACKET_METADATA_SIZE) {
+                if (packet.size() <= constants::DATA_PACKET_METADATA_SIZE) {
                     debug_counter++;
                     return true;
                 }
@@ -84,19 +84,19 @@ namespace bhop::utils {
             case packet::type_t::HANDSHAKE_INITIATE:
                 [[fallthrough]];
             case packet::type_t::HANDSHAKE_RESPOND:
-                if (packet.size() != bhop::HANDSHAKE_FULL_PACKET_SIZE) {
+                if (packet.size() != constants::HANDSHAKE_FULL_PACKET_SIZE) {
                     debug_counter++;
                     return true;
                 }
                 break;
             case packet::type_t::MESSAGE_ACK:
-                if (packet.size() != bhop::MESSAGE_ACK_FULL_PACKET_SIZE) {
+                if (packet.size() != constants::MESSAGE_ACK_FULL_PACKET_SIZE) {
                     debug_counter++;
                     return true;
                 }
                 break;
             case packet::type_t::CLOSE:
-                if (packet.size() != bhop::CLOSE_FULL_PACKET_SIZE) {
+                if (packet.size() != constants::CLOSE_FULL_PACKET_SIZE) {
                     debug_counter++;
                     return true;
                 }
@@ -124,7 +124,7 @@ namespace bhop::utils {
             return;
         }
 
-        if (((header->hop_count >> bhop::HOP_COUNT_BIT_POS) & bhop::HOP_COUNT_BIT_MASK) == 0) {
+        if (((header->hop_count >> constants::HOP_COUNT_BIT_POS) & constants::HOP_COUNT_BIT_MASK) == 0) {
             // Packet's TTL (hop count) is 0. Drop
             return;
         }

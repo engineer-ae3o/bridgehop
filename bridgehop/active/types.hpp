@@ -1,7 +1,7 @@
 #pragma once
 
 
-#include "utils/bhop_constants.hpp"
+#include "utils/constants.hpp"
 #include "utils/platform.hpp"
 #include "utils/common.hpp"
 #include "utils/config.hpp"
@@ -11,7 +11,7 @@
 #include <variant>
 
 
-namespace bhop::active::types {
+namespace bhop::active {
 
     // Event type passed to user callback
     enum class event_t : uint8_t {
@@ -21,7 +21,7 @@ namespace bhop::active::types {
         SESSION_CLOSED,         // The session we had with a peer was closed for whatever reason
         // Message events
         MESSAGE_INCOMPLETE,  // We received packets for a message, but timed out before all chunks could be received
-        MESSAGE_UNCONFIRMED, // We sent a message, but did not receive an acknowledgement from our target
+        MESSAGE_SEND_FAILED, // We sent a message, but did not receive an acknowledgement from our target
                              // before the timeout. In other words, the message failed to send.
         MESSAGE_TOO_LARGE,   // A peer tried sending a message to us, but its size was larger than our buffers
         MESSAGE_SENT,        // We sent a message and received an acknowledgement from our target
@@ -29,17 +29,17 @@ namespace bhop::active::types {
     };
 
     // Holds the reason as to why a session was closed and the ID of the peer the session was closed with
-    using session_close_t = std::pair<bhop::node_id_t, ::bhop::types::close_reason_t>;
+    using session_close_t = std::pair<types::node_id_t, types::close_reason_t>;
 
     // Holds a span to a received message and the ID of the sender
-    using msg_recv_data_t = std::pair<bhop::node_id_t, std::span<const uint8_t>>;
+    using msg_recv_data_t = std::pair<types::node_id_t, std::span<const uint8_t>>;
 
     // Data corresponding to the different events
     using event_data_t = std::variant<
         msg_recv_data_t, // The message received in MESSAGE_RECEIVED.
         session_close_t, // The ID of the node whose session with was closed and the reason in SESSION_CLOSED.
-        bhop::node_id_t  // When a message "received" was incomplete in MESSAGE_INCOMPLETE.
-        // Also when a message we sent wasn't confirmed by the target in MESSAGE_UNCONFIRMED.
+        types::node_id_t // When a message "received" was incomplete in MESSAGE_INCOMPLETE.
+        // Also when a message we sent wasn't confirmed by the target in MESSAGE_SEND_FAILED.
         // Also when we fail to establish a session with a peer in SESSION_FAILED_TO_OPEN.
         // Also when we establish a session with a peer in SESSION_OPENED.
         // Also when we send a message to a peer successfully and the respond in MESSAGE_SENT.
@@ -48,10 +48,10 @@ namespace bhop::active::types {
 
     // Data stored in the config file
     struct config_file_t {
-        uint64_t             handshake_counter{};
-        bhop::node_id_t      device_node_id{};
-        bhop::ed25519_seed_t device_ed25519_seed{};
-        bhop::ed25519_key_t  device_ed25519_pub_key{};
+        uint64_t              handshake_counter{};
+        types::node_id_t      device_node_id{};
+        types::ed25519_seed_t device_ed25519_seed{};
+        types::ed25519_key_t  device_ed25519_pub_key{};
     };
 
     // An efficient bitmask representing the contact slots that are in use
@@ -62,8 +62,8 @@ namespace bhop::active::types {
     // A contact slot stores the node ID of a peer and the highest counter received
     // from that contact during a handshake with it.
     struct contact_slot_t {
-        bhop::node_id_t node_id{};
-        uint64_t        handshake_counter{};
+        types::node_id_t node_id{};
+        uint64_t         handshake_counter{};
     };
 
     // Configuration data for the active node
@@ -73,11 +73,11 @@ namespace bhop::active::types {
              platform::mutex      mutex_t>
     struct config_t {
         bool is_first_boot{};
-        void (*event_sink)(types::event_t, types::event_data_t){};
+        void (*event_sink)(event_t, event_data_t){};
         transport_t  transport{};
         filesystem_t filesystem{};
         timers_t     timer{};
         mutex_t      mutex{};
     };
 
-} // namespace bhop::active::types
+} // namespace bhop::active

@@ -39,13 +39,10 @@ namespace bhop::passive {
         node_t(node_t&&)                 = delete;
         node_t& operator=(node_t&&)      = delete;
 
-        using enum ::bhop::types::error_t;
-        using error_t = ::bhop::types::error_t;
-
         // Initialize the library as a passive node
-        error_t init(const config_t<transport, timer, mutex>& config) {
+        types::error_t init(const config_t<transport, timer, mutex>& config) {
             if (m_is_initialized) {
-                return ERR_INVALID_STATE;
+                return types::error_t ::ERR_INVALID_STATE;
             }
 
             // Copy passed in configuration
@@ -56,16 +53,16 @@ namespace bhop::passive {
             m_config.transport.register_recv_cb(on_packet_reception, this);
 
             m_is_initialized = true;
-            return ERR_OK;
+            return types::error_t ::ERR_OK;
         }
 
         // Deinitialize the library
-        error_t deinit() {
+        types::error_t deinit() {
             if (!m_is_initialized) {
-                return ERR_INVALID_STATE;
+                return types::error_t ::ERR_INVALID_STATE;
             }
             cleanup();
-            return ERR_OK;
+            return types::error_t ::ERR_OK;
         }
 
         // A passive node doesn't do much work. It only does active work when a packet arrives.

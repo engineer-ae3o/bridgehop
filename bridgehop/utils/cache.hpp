@@ -1,7 +1,7 @@
 #pragma once
 
 
-#include "utils/bhop_constants.hpp"
+#include "utils/constants.hpp"
 #include "utils/platform.hpp"
 #include "utils/common.hpp"
 #include "utils/config.hpp"
@@ -19,13 +19,13 @@ namespace bhop::dedupe {
         using tick_type_t = typename system::tick_type_t;
 
         // A slot with a timestamp of 0 indicates an empty slot
-        using element_t = std::pair<bhop::packet_id_t, tick_type_t>;
+        using element_t = std::pair<types::packet_id_t, tick_type_t>;
 
         constexpr void erase() {
             system::secure_memset(utils::get_byte_span(m_cache));
         }
 
-        constexpr void insert_packet(const bhop::packet_id_t& new_packet) {
+        constexpr void insert_packet(const types::packet_id_t& new_packet) {
             auto*       oldest_slot = m_cache.data();
             tick_type_t now_ms      = system::now_ms();
             if (now_ms == 0) [[unlikely]] {
@@ -54,7 +54,7 @@ namespace bhop::dedupe {
             *oldest_slot = element_t{new_packet, now_ms};
         }
 
-        [[nodiscard]] constexpr bool is_packet_present(const bhop::packet_id_t& new_packet) {
+        [[nodiscard]] constexpr bool is_packet_present(const types::packet_id_t& new_packet) {
             const tick_type_t now_ms = system::now_ms();
             for (auto& [packet, timestamp_ms] : m_cache) {
                 // Free this slot up if it's passed its age of expiry
