@@ -62,6 +62,9 @@ namespace bhop::active {
             // Copy passed in configuration
             m_config = config;
 
+            // The mutex lifetime is handled manually because we have to end it before calling cleanup()
+            m_config.mutex.take();
+
             // Initialize the sessions layer
             m_sessions.init(&m_config);
 
@@ -75,14 +78,17 @@ namespace bhop::active {
 
                 // Validate the just read credentials
                 if (auto ret = check_credentials(); ret != ERR_OK) {
+                    m_config.mutex.give();
+                    cleanup();
                     return ret;
                 }
             }
 
             // Register our packet received callback
             m_config.transport.register_recv_cb(on_packet_reception, this);
-
             m_is_initialized = true;
+
+            m_config.mutex.give();
             return ERR_OK;
         }
 
@@ -109,6 +115,7 @@ namespace bhop::active {
                 return ERR_CONTACT_NOT_EXIST;
             }
 
+            scoped_lock_t lock(m_config.mutex);
             return m_sessions.open(peer);
         }
 
@@ -122,6 +129,7 @@ namespace bhop::active {
                 return ERR_CONTACT_NOT_EXIST;
             }
 
+            scoped_lock_t lock(m_config.mutex);
             return m_sessions.close(peer);
         }
 
@@ -136,6 +144,7 @@ namespace bhop::active {
                 return ERR_CONTACT_NOT_EXIST;
             }
 
+            scoped_lock_t lock(m_config.mutex);
             return m_sessions.send(peer, msg);
         }
 
@@ -151,10 +160,11 @@ namespace bhop::active {
             if (is_contact_stored(node_id)) [[unlikely]] {
                 return ERR_CONTACT_ALREADY_EXISTS;
             }
+            scoped_lock_t lock(m_config.mutex);
 
             // Find the first free slot in the file by getting the first 0 bit in the file header bitmask
             const auto index = utils::get_index_of_first_0_bit(m_contacts_header);
-            if (index == std::nullopt || index.value() > config::MAX_CONTACTS) [[unlikely]] {
+            if (index == std::nullopt || index.value() >= config::MAX_CONTACTS) [[unlikely]] {
                 // All bits are set or all contact slots are used
                 return ERR_CONTACT_LIST_FULL;
             }
@@ -178,6 +188,7 @@ namespace bhop::active {
             if (!m_is_initialized) [[unlikely]] {
                 return ERR_INVALID_STATE;
             }
+            scoped_lock_t lock(m_config.mutex);
 
             // TODO: Handle scanning of file to check for the contact's location to delete
             (void)node_id;
@@ -186,10 +197,11 @@ namespace bhop::active {
             return ERR_CONTACT_NOT_EXIST;
         }
 
-        [[nodiscard]] bool is_contact_stored(const bhop::node_id_t& node_id) const {
+        [[nodiscard]] bool is_contact_stored(const bhop::node_id_t& node_id) {
             if (!m_is_initialized) [[unlikely]] {
                 return false;
             }
+            scoped_lock_t lock(m_config.mutex);
 
             // TODO: Handle scanning of file to check for the contact's existence
             (void)node_id;
@@ -199,12 +211,14 @@ namespace bhop::active {
         }
 
         // Gets the number of stored contacts. Don't need to say anything else
-        [[nodiscard]] uint32_t get_num_contacts() const {
+        [[nodiscard]] uint32_t get_num_contacts() {
+            scoped_lock_t lock(m_config.mutex);
             return utils::count_set_bits(m_contacts_header);
         }
 
         // Get our node ID. Self explantory
         [[nodiscard]] const bhop::node_id_t& get_our_node_id() const {
+            // No need to take a lock. The node ID is read-only after boot
             return m_device_identity.device_node_id;
         }
 
@@ -221,7 +235,7 @@ namespace bhop::active {
 
         types::config_t<transport, filesystem, timers, mutex> m_config{};
 
-        // The network dedupe cache of seen packet IDs
+        // The dedupe cache of previously seen packets
         dedupe::cache_t<system, config::DEDUPE_CACHE_SIZE> m_cache{};
 
         // The details of the config file. Read once at boot
@@ -236,13 +250,34 @@ namespace bhop::active {
         // Where the contact slots start in the contacts file
         static constexpr uint32_t CONTACTS_FILE_SLOTS_OFFSET = sizeof(types::contacts_file_header_t);
 
+        class scoped_lock_t {
+        public:
+            explicit scoped_lock_t(mutex& lock) : m_lock(lock) {
+                m_lock.take();
+            }
+            ~scoped_lock_t() {
+                m_lock.give();
+            }
+
+            scoped_lock_t(scoped_lock_t&&)                 = delete;
+            scoped_lock_t(const scoped_lock_t&)            = delete;
+            scoped_lock_t& operator=(scoped_lock_t&&)      = delete;
+            scoped_lock_t& operator=(const scoped_lock_t&) = delete;
+
+        private:
+            mutex& m_lock;
+        };
+
         void cleanup() {
-            m_config        = {};
-            m_debug_counter = {};
-            m_cache.erase();
-            m_sessions.close_all();
-            system::secure_memset(utils::get_byte_span(m_device_identity));
-            system::secure_memset(utils::get_byte_span(m_contacts_header));
+            {
+                scoped_lock_t lock(m_config.mutex);
+                m_sessions.close_all();
+                m_cache.erase();
+                system::secure_memset(utils::get_byte_span(m_device_identity));
+                system::secure_memset(utils::get_byte_span(m_contacts_header));
+                m_debug_counter = {};
+            }
+            m_config         = {};
             m_is_initialized = false;
         }
 
@@ -293,6 +328,7 @@ namespace bhop::active {
             if (!node->m_is_initialized || packet.size() > config::MAX_PACKET_SIZE) {
                 return;
             }
+            scoped_lock_t lock(node->m_config.mutex);
 
             // Decide whether to drop the packet immediately or further check it
             if (utils::drop_or_cache_packet<system, config::DEDUPE_CACHE_SIZE, sha256>(

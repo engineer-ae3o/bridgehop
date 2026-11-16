@@ -13,10 +13,11 @@
 
 namespace bhop::passive {
 
-    template<platform::transport transport_t, platform::timer timers_t>
+    template<platform::transport transport_t, platform::timer timers_t, platform::mutex mutex_t>
     struct config_t {
         transport_t transport{};
         timers_t    timer{};
+        mutex_t     mutex{};
     };
 
     template<platform::transport transport,
@@ -42,13 +43,14 @@ namespace bhop::passive {
         using error_t = ::bhop::types::error_t;
 
         // Initialize the library as a passive node
-        error_t init(const config_t<transport, timer>& config) {
+        error_t init(const config_t<transport, timer, mutex>& config) {
             if (m_is_initialized) {
                 return ERR_INVALID_STATE;
             }
 
             // Copy passed in configuration
             m_config = config;
+            scoped_lock_t lock(m_config.mutex);
 
             // Register our packet received callback
             m_config.transport.register_recv_cb(on_packet_reception, this);
@@ -77,20 +79,45 @@ namespace bhop::passive {
         bool     m_is_initialized{};
         uint32_t m_debug_counter{};
 
-        config_t<transport, timer> m_config{};
+        config_t<transport, timer, mutex> m_config{};
 
-        // The network dedupe cache of seen packet IDs
+        // The dedupe cache of previously seen packets
         dedupe::cache_t<system, config::DEDUPE_CACHE_SIZE> m_cache{};
 
+        class scoped_lock_t {
+        public:
+            explicit scoped_lock_t(mutex& lock) : m_lock(lock) {
+                m_lock.take();
+            }
+            ~scoped_lock_t() {
+                m_lock.give();
+            }
+
+            scoped_lock_t(scoped_lock_t&&)                 = delete;
+            scoped_lock_t(const scoped_lock_t&)            = delete;
+            scoped_lock_t& operator=(scoped_lock_t&&)      = delete;
+            scoped_lock_t& operator=(const scoped_lock_t&) = delete;
+
+        private:
+            mutex& m_lock;
+        };
+
         void cleanup() {
-            m_cache.erase();
+            {
+                scoped_lock_t lock(m_config.mutex);
+                m_cache.erase();
+                m_debug_counter = {};
+            }
             m_config         = {};
-            m_debug_counter  = {};
             m_is_initialized = false;
         }
 
         static void on_packet_reception(void* arg, std::span<uint8_t> packet) {
             auto* node = static_cast<node_t*>(arg);
+            if (!node->m_is_initialized || packet.size() > config::MAX_PACKET_SIZE) {
+                return;
+            }
+            scoped_lock_t lock(node->m_config.mutex);
 
             // Decide whether to drop the packet immediately or further check it
             if (utils::drop_or_cache_packet<system, config::DEDUPE_CACHE_SIZE, sha256>(
