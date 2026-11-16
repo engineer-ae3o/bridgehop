@@ -80,10 +80,13 @@ namespace bhop::active {
                 }
             }
 
-            // Register our packet received callback
-            m_config.transport.register_recv_cb(on_packet_reception, this);
-            m_is_initialized = true;
+            // Register our packet received callback once
+            if (!m_is_cb_registered) {
+                m_config.transport.register_recv_cb(on_packet_reception, this);
+                m_is_cb_registered = true;
+            }
 
+            m_is_initialized = true;
             m_config.mutex.give();
             return types::error_t::ERR_OK;
         }
@@ -226,7 +229,9 @@ namespace bhop::active {
         // NOTE: These getters will return all 0s if called when the node hasn't been initialized
 
     private:
-        bool     m_is_initialized{};
+        bool m_is_initialized{};
+        bool m_is_cb_registered{};
+
         uint32_t m_debug_counter{};
 
         config_t<transport, filesystem, timers, mutex> m_config{};

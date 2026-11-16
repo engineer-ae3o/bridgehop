@@ -25,10 +25,10 @@ namespace bhop::packet {
 
     // The different payload types
     struct [[__gnu__::__packed__, __gnu__::__may_alias__]] handshake_t {
-        uint64_t                   counter{};         // Sender's handshake counter
-        types::x25519_key_t        x25519_pub_key{};  // Sender's ephemeral ECDH public key
-        types::ed25519_signature_t signature{};       // Sender's EdDSA (R, S) signature
-        types::ed25519_key_t       ed25519_pub_key{}; // Sender's long term EdDSA public key
+        uint64_t                   counter{};           // Sender's handshake counter
+        types::x25519_key_t        x25519_pub_key{};    // Sender's ephemeral ECDH public key
+        types::ed25519_signature_t ed25519_signature{}; // Sender's EdDSA (R, S) signature
+        types::ed25519_key_t       ed25519_pub_key{};   // Sender's long term EdDSA public key
     };
 
     struct [[__gnu__::__packed__, __gnu__::__may_alias__]] data_t {

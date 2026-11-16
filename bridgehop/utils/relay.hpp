@@ -45,16 +45,13 @@ namespace bhop::utils {
 
         // Rederive the ID of the packet for validation of said packet's ID
         // A valid packet contains a header then payload (body) as one contiguous byte packet. A valid
-        // header contains the frame byte, packet ID, sender ID and target ID. The payload follows immediately.
-        // BridgeHop protocol specification, section 5.1: Packet formats states verbatim:
-        // "The packet ID is the first 8 bytes of SHA256(sender ID || target ID || payload).
-        // The data to be hashed is already contiguous from a valid received packet."
-        // This means we can move the span pointer by the size of the frame byte and packet ID safely
+        // header contains the hop count, packet ID, frame byte, reserved byte, sender ID and target ID.
+        // The payload follows immediately.
+        // This means we can move the span pointer by the size of the hop count and packet ID safely
         constexpr uint32_t size_to_skip = sizeof(uint8_t) + sizeof(types::packet_id_t);
 
         types::sha256_digest_t digest;
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-        sha256::hash({(packet.data() + size_to_skip), (packet.size() - size_to_skip)}, digest);
+        sha256::hash(packet.subspan(size_to_skip), digest);
 
         // The packet ID is the first 8 bytes of the SHA256 of the entire payload excluding the frame byte
         types::packet_id_t rederived_packet_id;

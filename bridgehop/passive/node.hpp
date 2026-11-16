@@ -49,8 +49,11 @@ namespace bhop::passive {
             m_config = config;
             scoped_lock_t lock(m_config.mutex);
 
-            // Register our packet received callback
-            m_config.transport.register_recv_cb(on_packet_reception, this);
+            // Register our packet received callback once
+            if (!m_is_cb_registered) {
+                m_config.transport.register_recv_cb(on_packet_reception, this);
+                m_is_cb_registered = true;
+            }
 
             m_is_initialized = true;
             return types::error_t ::ERR_OK;
@@ -73,7 +76,9 @@ namespace bhop::passive {
         }
 
     private:
-        bool     m_is_initialized{};
+        bool m_is_initialized{};
+        bool m_is_cb_registered{};
+
         uint32_t m_debug_counter{};
 
         config_t<transport, timer, mutex> m_config{};

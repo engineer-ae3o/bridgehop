@@ -48,6 +48,13 @@ namespace bhop::config {
     constexpr inline uint32_t REASSEMBLY_TIMEOUT_MS   = 45 * 1000;
     constexpr inline uint32_t MESSAGE_ACK_TIMEOUT_MS  = 120 * 1000;
 
+    // Maximum number of pending packets a relay can have and active pending timer callbacks
+    constexpr inline uint32_t MAX_PENDING_PACKETS_TO_RELAY = 10;
+    constexpr inline uint32_t MAX_ACTIVE_TIMERS            = 20;
+
+    // Handshake rate limit: the minimum time that has to pass before another peer can send a handshake
+    constexpr inline uint32_t MINIMUM_INTERVAL_PER_HANDSHAKE_ATTEMPT_MS = 5 * 1000;
+
 
     // Do NOT modify
     static_assert(MAX_HOPS_PER_PACKET < constants::HOP_COUNT_BIT_MASK);
