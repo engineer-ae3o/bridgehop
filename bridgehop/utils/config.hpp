@@ -15,11 +15,16 @@ namespace bhop::config {
 
 
     // Maximum hops per packet and dedupe cache parameters
+    // NOTE: The maximum hop count is the same as the starting hop count on a given packet
     constexpr inline uint32_t MAX_HOPS_PER_PACKET           = 10;
     constexpr inline uint32_t DEDUPE_CACHE_SIZE             = 2048;
     constexpr inline uint32_t DEDUPE_CACHE_ENTRY_TIMEOUT_MS = 120 * 1000;
 
+    // Number of times to send a message ack packet
+    constexpr inline uint32_t MESSAGE_ACK_PACKET_SEND_TIMES = 3;
+
     // Maxmimum active sessions at any given point and maxmimum chunked packets allowed for a given message
+    // NOTE: A session can is only capable of one message per direction (transfer and reception)
     constexpr inline uint32_t MAX_ACTIVE_SESSIONS    = 8;
     constexpr inline uint32_t MAX_CHUNKS_PER_MESSAGE = 16;
 

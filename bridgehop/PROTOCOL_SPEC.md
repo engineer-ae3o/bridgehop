@@ -221,9 +221,20 @@ A session holds:
 
 ### 7.1 States
 
-Initiator: none, pending, established.
+There are 3 session states: `NONE`, `PENDING` and `ESTABLISHED`.
+They have different meanings depending on who initiated the session.
 
-Responder: none, tentative, established. A tentative session becomes established when the first data packet from the initiator passes its tag check.
+#### Initiator:
+
+1. `NONE`: No session exists with another peer yet.
+2. `PENDING`: We have sent an initiation handshake packet to another peer and await its response.
+3. `ESTABLISHED`: The peer has replied with its responder handshake packet and we have derived the session keys. We are free to start sending messages to this peer.
+
+#### Responder:
+
+1. `NONE`: No session exists with another peer yet.
+2. `PENDING`: Another peer has sent an initiation handshake packet to us and we have replied with our responder handshake packet. We have derived the session keys. We await the first data packet from this peer.
+3. `ESTABLISHED`: The initiator has sent the first data packet to us. We are free to start sending messages to this peer.
 
 ### 7.2 Handshake steps
 
