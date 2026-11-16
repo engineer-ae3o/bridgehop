@@ -16,6 +16,7 @@ namespace bhop::types {
         ERR_OK = 0,
         ERR_INVALID_ARG,
         ERR_INVALID_STATE,
+        ERR_BUSY,
 
         // Contacts specific error codes
         ERR_CONTACT_ALREADY_EXISTS,
@@ -39,6 +40,8 @@ namespace bhop::types {
                 return "ERR_INVALID_ARG";
             case ERR_INVALID_STATE:
                 return "ERR_INVALID_STATE";
+            case ERR_BUSY:
+                return "ERR_BUSY";
             case ERR_SESSION_ALREADY_OPEN:
                 return "ERR_SESSION_ALREADY_OPEN";
             case ERR_SESSION_FAILED_TO_OPEN:

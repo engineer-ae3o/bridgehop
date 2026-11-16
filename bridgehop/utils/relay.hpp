@@ -17,8 +17,8 @@ namespace bhop::utils {
     // should be dropped dead in its tracks or we are to cache its ID
     // Returns true if we are to drop the packet. False if the packet
     // has its ID cached and is to be processed further.
-    template<platform::system system, size_t N, platform::sha256 sha256>
-    [[nodiscard]] bool
+    template<platform::system system, std::size_t N, platform::sha256 sha256>
+    [[nodiscard]] inline bool
     drop_or_cache_packet(std::span<const uint8_t> packet, dedupe::cache_t<system, N>& cache, uint32_t& debug_counter) {
         const auto* header = packet::get_header_of(packet);
         if (header == nullptr) {
@@ -34,7 +34,7 @@ namespace bhop::utils {
             return true;
         }
 
-        // Extract the version and TTL from the frame byte and validate them
+        // Extract the version and TTL and validate them
         const uint8_t version   = (header->frame >> bhop::VERSION_BIT_POS) & bhop::VERSION_BIT_MASK;
         const uint8_t hop_count = (header->hop_count >> bhop::HOP_COUNT_BIT_POS) & bhop::HOP_COUNT_BIT_MASK;
         if (version != bhop::BRIDGEHOP_VERSION || hop_count > config::MAX_HOPS_PER_PACKET) {
@@ -58,7 +58,7 @@ namespace bhop::utils {
 
         // The packet ID is the first 8 bytes of the SHA256 of the entire payload excluding the frame byte
         bhop::packet_id_t rederived_packet_id;
-        memcpy(rederived_packet_id.data(), digest.data(), rederived_packet_id.size());
+        std::memcpy(rederived_packet_id.data(), digest.data(), rederived_packet_id.size());
 
         // The packet ID we derived must match the one in the header
         if (header->packet_id != rederived_packet_id) {
@@ -101,6 +101,10 @@ namespace bhop::utils {
                     return true;
                 }
                 break;
+            default:
+                // Invalid or unknown packet type
+                debug_counter++;
+                return true;
         }
 
         // Cache the packet ID only after the above have been validated
@@ -112,31 +116,31 @@ namespace bhop::utils {
     }
 
     template<platform::rng rng>
-    void relay_packet(std::span<uint8_t> packet, platform::transport auto& transport, platform::timer auto& timer) {
+    inline void
+    relay_packet(std::span<uint8_t> packet, platform::transport auto& transport, platform::timer auto& timer) {
         auto* header = packet::get_header_of(packet);
         if (header == nullptr) {
             // Invalid header. Drop
             return;
         }
 
-        uint8_t hop_count = (header->hop_count >> bhop::HOP_COUNT_BIT_POS) & bhop::HOP_COUNT_BIT_MASK;
-        if (hop_count == 0) {
-            // Packet's TTL (hop count) is 0. Drop packet
+        if (((header->hop_count >> bhop::HOP_COUNT_BIT_POS) & bhop::HOP_COUNT_BIT_MASK) == 0) {
+            // Packet's TTL (hop count) is 0. Drop
             return;
         }
 
         // Decrement the packet's hop count, write back to the header and then retransmit the packet
-        hop_count--;
-        header->hop_count = ((header->hop_count & ~(bhop::HOP_COUNT_BIT_MASK << bhop::HOP_COUNT_BIT_POS)) |
-                             static_cast<uint8_t>(hop_count << bhop::HOP_COUNT_BIT_POS));
+        // This immediate subtraction only works because the TTL is the lower nibble of the hop count byte
+        header->hop_count--;
 
         // Get a random delay to retransmit the packet after
         uint32_t random = 0;
         rng::get(utils::get_byte_span(random));
 
         // Fold into the interval for retransmission of a packet
-        constexpr uint32_t span   = config::PROPAGATION_DELAY_MAX_MS - config::PROPAGATION_DELAY_MIN_MS + 1;
-        const uint32_t timeout_ms = config::PROPAGATION_DELAY_MIN_MS + ((static_cast<uint64_t>(random) * span) >> 32);
+        constexpr uint32_t span = config::PROPAGATION_DELAY_MAX_MS - config::PROPAGATION_DELAY_MIN_MS + 1;
+        const uint32_t     timeout_ms =
+            config::PROPAGATION_DELAY_MIN_MS + static_cast<uint32_t>((static_cast<uint64_t>(random) * span) >> 32);
 
         // TODO: Register the retransmission callback to fire after the random delay
         (void)timer;

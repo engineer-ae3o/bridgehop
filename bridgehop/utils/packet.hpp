@@ -4,7 +4,8 @@
 #include "utils/bhop_constants.hpp"
 #include "utils/types.hpp"
 
-#include <array>
+#include <new>
+#include <span>
 #include <memory>
 #include <cstring>
 #include <cstdint>
@@ -63,7 +64,7 @@ namespace bhop::packet {
 
     // Returns a pointer to the header of a given packet. Also checks the length
     // of the packet and makes sure its at least the size of the packet header.
-    [[nodiscard]] const header_t* get_header_of(std::span<const uint8_t> packet) {
+    [[nodiscard]] inline const header_t* get_header_of(std::span<const uint8_t> packet) {
         if (packet.size() < sizeof(header_t)) {
             return nullptr;
         }
@@ -74,7 +75,7 @@ namespace bhop::packet {
 #endif
     }
 
-    [[nodiscard]] header_t* get_header_of(std::span<uint8_t> packet) {
+    [[nodiscard]] inline header_t* get_header_of(std::span<uint8_t> packet) {
         if (packet.size() < sizeof(header_t)) {
             return nullptr;
         }

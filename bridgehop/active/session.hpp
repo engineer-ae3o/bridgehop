@@ -117,42 +117,37 @@ namespace bhop::active {
         // Prevents us from copying secrets of the node.
         const types::config_t<transport, filesystem, timers>* m_config = nullptr;
 
-        struct tx_session_data_t {
-            // Session data for transfers
+        struct direction_data_t {
+            // Session key and IV data for transfers/reception
             bhop::aes_nonce_t session_iv{};
             bhop::aes_key_t   session_key{};
-            // Counters incremented after a successful message send and ack sent
+            // Counters incremented after a successful message and ack send/receive
             uint32_t ack_counter{};
             uint32_t msg_counter{};
+            // When transferring, this buffer is:
             // It holds the ciphertext of the message to be chunked and transmitted
+            // When receiving, this buffer is:
+            // This holds the received ciphertext chunks from our peer. After all chunks have
+            // been received and reassembled, this holds the final message as plaintext after
+            // the final message has been decrypted. The application should copy this data to
+            // avoid a race since new chunks could start arriving immediately.
             std::array<uint8_t, config::MAX_MESSAGE_SIZE_BYTES> buffer{};
             // Amount of the buffer used (size of the message) in bytes
             uint32_t message_size{};
         };
 
-        struct rx_session_data_t {
-            // Session data for reception
-            bhop::aes_nonce_t session_iv{};
-            bhop::aes_key_t   session_key{};
-            // Counters incremented after a successful message receive and ack received
-            uint32_t ack_counter{};
-            uint32_t msg_counter{};
-            // This holds the received ciphertext chunks from our peer
-            std::array<uint8_t, config::MAX_MESSAGE_SIZE_BYTES> reassembly_buffer{};
-            // This holds the final message as plaintext after we have reassembled all the chunks and decrypted them
-            // It is valid till the all the chunks of a new message has arrived, so the app should most likely copy
-            std::array<uint8_t, config::MAX_MESSAGE_SIZE_BYTES> message{};
-            // Amount of the buffer(s) used (size of the message) in bytes
-            uint32_t message_size{};
-        };
-
         struct session_data_t {
-            bool              is_initiator{};
-            state_t           state{};
-            tick_type_t       timestamp{};
-            bhop::node_id_t   peer_id{};
-            tx_session_data_t transfer{};
-            rx_session_data_t receive{};
+            // Whether we initiaited the handshake for this session
+            bool is_initiator{};
+            // State of this session as we progress
+            state_t state{};
+            // Time of last valid activity
+            tick_type_t timestamp{};
+            // ID of the node we have this session with
+            bhop::node_id_t peer_id{};
+            // Session direction specific data. Allows for bidirectional traffic
+            direction_data_t transfer{};
+            direction_data_t receive{};
         };
 
         std::array<session_data_t, config::MAX_ACTIVE_SESSIONS> m_sessions{};

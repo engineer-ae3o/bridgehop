@@ -24,7 +24,7 @@ namespace bhop::active::types {
         MESSAGE_UNCONFIRMED, // We sent a message, but did not receive an acknowledgement from our target before the timeoutpeer
         MESSAGE_TOO_LARGE, // A peer tried sending a message to us, but its size was larger than our buffers
         MESSAGE_SENT,      // We sent a message and received an acknowledgement from our target
-        MESSAGE_RECEIVED,  // We received a complete message from a
+        MESSAGE_RECEIVED,  // We received a complete message from a peer
     };
 
     // Holds the reason as to why a session was closed and the ID of the peer the session was closed with
@@ -47,19 +47,19 @@ namespace bhop::active::types {
 
     // Data stored in the config file
     struct config_file_t {
-        bhop::ed25519_seed_t device_seed{};
+        uint64_t             handshake_counter{};
         bhop::node_id_t      device_node_id{};
-        bhop::ed25519_seed_t device_ed25519_pub_key{};
+        bhop::ed25519_seed_t device_ed25519_seed{};
+        bhop::ed25519_key_t  device_ed25519_pub_key{};
     };
 
     // An efficient bitmask representing the contact slots that are in use
     // Space efficient and stops us from having to do a linear scan of the file
     using contacts_file_header_t = std::array<uint8_t, utils::ceil_div(config::MAX_CONTACTS, 8U)>;
 
-    // The contacts file stores the number of contacts first, then the contacts. A contact slot stores whether
-    // it is in use, the node ID of the contact and the number of valid handshakes with said contact. This allows
-    // us to freely delete contact. Deletion would fragment the file storage, and you'd have to push elements up
-    // and/or down if there was no way to know if a contact slot was in use, and this can be convoluted to implement.
+    // The contacts file stores the bitmask of used contact slots, then the contacts.
+    // A contact slot stores the node ID of a peer and the highest counter received
+    // from that contact during a handshake with it.
     struct contact_slot_t {
         bhop::node_id_t node_id{};
         uint64_t        handshake_counter{};

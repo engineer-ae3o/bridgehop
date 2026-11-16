@@ -147,9 +147,9 @@ namespace bhop::active {
             }
 
             // Find the first free slot in the file by getting the first 0 bit in the file header bitmask
-            auto index = utils::get_index_of_first_0_bit(m_contacts_header);
-            if (index == std::nullopt) [[unlikely]] {
-                // All bits are set. No free slot
+            const auto index = utils::get_index_of_first_0_bit(m_contacts_header);
+            if (index == std::nullopt || index.value() > config::MAX_CONTACTS) [[unlikely]] {
+                // All bits are set or all contact slots are used
                 return ERR_CONTACT_LIST_FULL;
             }
 
@@ -230,10 +230,10 @@ namespace bhop::active {
         static constexpr uint32_t CONTACTS_FILE_SLOTS_OFFSET = sizeof(types::contacts_file_header_t);
 
         void cleanup() {
+            m_config        = {};
+            m_debug_counter = {};
             m_cache.erase();
             m_sessions.close_all();
-            system::secure_memset(utils::get_byte_span(m_config));
-            system::secure_memset(utils::get_byte_span(m_debug_counter));
             system::secure_memset(utils::get_byte_span(m_device_identity));
             system::secure_memset(utils::get_byte_span(m_contacts_header));
             m_is_initialized = false;
@@ -241,17 +241,19 @@ namespace bhop::active {
 
         void one_time_setup() {
             // Generate the device's long term identity
-            rng::get(m_device_identity.device_seed);
+            rng::get(m_device_identity.device_ed25519_seed);
 
             // Derive the Ed25519 public key from the seed
-            ed25519::get_pub_key_from_seed(m_device_identity.device_seed, m_device_identity.device_ed25519_pub_key);
+            ed25519::get_pub_key_from_seed(m_device_identity.device_ed25519_seed,
+                                           m_device_identity.device_ed25519_pub_key);
 
             // Get the SHA256 of the Ed25519 public key
             bhop::sha256_digest_t digest{};
             sha256::hash(m_device_identity.device_ed25519_pub_key, digest);
 
             // The device's node ID is the first 16 bytes of the SHA256 of the Ed25519 public key
-            memcpy(m_device_identity.device_node_id.begin(), digest.begin(), m_device_identity.device_node_id.size());
+            std::memcpy(
+                m_device_identity.device_node_id.data(), digest.data(), m_device_identity.device_node_id.size());
 
             // We now have our complete device identity. Write back to the files
             m_config.filesystem.write(file_t::CONFIG, utils::get_const_byte_span(m_device_identity), 0);
@@ -260,6 +262,9 @@ namespace bhop::active {
 
         static void on_packet_reception(void* arg, std::span<uint8_t> packet) {
             auto* node = static_cast<node_t*>(arg);
+            if (!node->m_is_initialized || packet.size() > config::MAX_PACKET_SIZE) {
+                return;
+            }
 
             // Decide whether to drop the packet immediately or further check it
             if (utils::drop_or_cache_packet<system, config::DEDUPE_CACHE_SIZE, sha256>(
@@ -283,12 +288,11 @@ namespace bhop::active {
                 } else {
                     // We don't have the sender's ID saved. Drop
                     node->m_debug_counter++;
-                    return;
                 }
+            } else {
+                // Retransmit packet since not addressed to us
+                utils::relay_packet<rng>(packet, node->m_config.transport, node->m_config.timer);
             }
-
-            // Retransmit packet since not addressed to us
-            utils::relay_packet<rng>(packet, node->m_config.transport, node->m_config.timer);
         }
     };
 
