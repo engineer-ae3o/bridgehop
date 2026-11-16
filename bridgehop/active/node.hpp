@@ -71,6 +71,11 @@ namespace bhop::active {
                 // Load the config file and contacts file header and cache them since not first boot
                 m_config.filesystem.read(file_t::CONFIG, utils::get_byte_span(m_device_identity), 0);
                 m_config.filesystem.read(file_t::CONTACTS, utils::get_byte_span(m_contacts_header), 0);
+
+                // Validate the just read credentials
+                if (auto ret = check_credentials(); ret != ERR_OK) {
+                    return ret;
+                }
             }
 
             // Register our packet received callback
@@ -157,10 +162,11 @@ namespace bhop::active {
             const types::contact_slot_t contact = {.node_id = node_id, .handshake_counter = 0};
             m_config.filesystem.write(file_t::CONTACTS,
                                       utils::get_const_byte_span(contact),
-                                      CONTACTS_FILE_SLOTS_OFFSET + (index.value() * sizeof(contact)));
+                                      CONTACTS_FILE_SLOTS_OFFSET +
+                                          static_cast<uint32_t>(index.value() * sizeof(contact)));
 
             // Mark slot as used and write back header to the file
-            m_contacts_header[index.value() / 8] |= 1UL << (index.value() % 8);
+            m_contacts_header[index.value() / 8] |= static_cast<uint8_t>(1UL << (index.value() % 8));
             m_config.filesystem.write(file_t::CONTACTS, utils::get_const_byte_span(m_contacts_header), 0);
 
             return ERR_OK;
@@ -258,6 +264,27 @@ namespace bhop::active {
             // We now have our complete device identity. Write back to the files
             m_config.filesystem.write(file_t::CONFIG, utils::get_const_byte_span(m_device_identity), 0);
             m_config.filesystem.write(file_t::CONTACTS, utils::get_const_byte_span(m_contacts_header), 0);
+        }
+
+        error_t check_credentials() {
+            // Get the device's long term Ed25519 public key from the stored seed
+            bhop::ed25519_key_t rederived_ed25519_pub_key;
+            ed25519::get_pub_key_from_seed(m_device_identity.device_ed25519_seed, rederived_ed25519_pub_key);
+
+            // Get the SHA256 of the Ed25519 public key
+            bhop::sha256_digest_t digest;
+            sha256::hash(rederived_ed25519_pub_key, digest);
+
+            // The device's node ID is the first 16 bytes of the SHA256 of the Ed25519 public key
+            bhop::node_id_t rederived_node_id;
+            std::memcpy(rederived_node_id.data(), digest.data(), rederived_node_id.size());
+
+            if ((rederived_node_id != m_device_identity.device_node_id) ||
+                (rederived_ed25519_pub_key != m_device_identity.device_ed25519_pub_key)) {
+                return ERR_INVALID_CREDENTIALS;
+            }
+
+            return ERR_OK;
         }
 
         static void on_packet_reception(void* arg, std::span<uint8_t> packet) {

@@ -56,8 +56,8 @@ namespace bhop::packet {
     // Represents the type of a packet and how to interpret it
     enum class type_t : uint8_t {
         MESSAGE_DATA       = 0b000, // Packet is for regular message ciphertext chunks
-        HANDSHAKE_INITIATE = 0b001, // Packet is for a handshake initiator
-        HANDSHAKE_RESPOND  = 0b010, // Packet is for a handshake responder
+        HANDSHAKE_INITIATE = 0b001, // Packet is for a handshake initiation
+        HANDSHAKE_RESPOND  = 0b010, // Packet is for a handshake response
         MESSAGE_ACK        = 0b011, // Packet is for a message delivery confirmation
         CLOSE              = 0b100, // Packet is to close a sesson by a peer
     };

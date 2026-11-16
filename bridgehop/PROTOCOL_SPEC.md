@@ -390,7 +390,7 @@ The number of messages waiting for confirmation at once is at most the maximum n
 
 | Piece | What it does |
 |---|---|
-| Transport | Sends a packet and returns true or false. Reports the largest packet size. Received packets are passed to the library with optional signal information. |
+| Transport | Sends a packet. Received packets are passed to the library with optional signal information. Reports the size of the received packet. |
 | Clock | Returns a steadily increasing time in milliseconds |
 | Scheduler | Runs a callback after a delay with the option to cancel a callback |
 | Random numbers | Fills a buffer with secure random bytes |
