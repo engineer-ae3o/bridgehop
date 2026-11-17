@@ -31,7 +31,7 @@ namespace bhop::passive {
         node_t() = default;
 
         ~node_t() {
-            cleanup();
+            (void)deinit();
         }
 
         node_t(const node_t&)            = delete;

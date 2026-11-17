@@ -37,7 +37,7 @@ namespace bhop::active {
         node_t() = default;
 
         ~node_t() {
-            cleanup();
+            (void)deinit();
         }
 
         node_t(const node_t&)            = delete;
@@ -205,23 +205,31 @@ namespace bhop::active {
         }
 
         // Gets the number of stored contacts. Don't need to say anything else
-        [[nodiscard]] uint32_t get_num_contacts() {
+        [[nodiscard]] std::optional<uint32_t> get_num_contacts() {
+            if (!m_is_initialized) [[unlikely]] {
+                return std::nullopt;
+            }
             scoped_lock_t lock(m_config.mutex);
             return utils::count_set_bits(m_contacts_header);
         }
 
         // Get our node ID. Self explantory
-        [[nodiscard]] const types::node_id_t& get_our_node_id() const {
-            // No need to take a lock. The node ID is read-only after boot
-            return m_device_identity.device_node_id;
+        [[nodiscard]] std::optional<types::node_id_t> get_our_node_id() const {
+            if (!m_is_initialized) [[unlikely]] {
+                return std::nullopt;
+            }
+            scoped_lock_t lock(m_config.mutex);
+            return m_device_identity.node_id;
         }
 
         // Gets the debug counter. Pretty self explanatory
-        [[nodiscard]] uint32_t get_debug_counter() const {
+        [[nodiscard]] std::optional<uint32_t> get_debug_counter() const {
+            if (!m_is_initialized) [[unlikely]] {
+                return std::nullopt;
+            }
+            // No need for a lock. 32 bit loads are already atomic on relevant architectures
             return m_debug_counter;
         }
-
-        // NOTE: These getters will return all 0s if called when the node hasn't been initialized
 
     private:
         bool m_is_initialized{};
@@ -279,19 +287,17 @@ namespace bhop::active {
 
         void one_time_setup() {
             // Generate the device's long term identity
-            rng::get(m_device_identity.device_ed25519_seed);
+            rng::get(m_device_identity.ed25519_seed);
 
             // Derive the Ed25519 public key from the seed
-            ed25519::get_pub_key_from_seed(m_device_identity.device_ed25519_seed,
-                                           m_device_identity.device_ed25519_pub_key);
+            ed25519::get_pub_key_from_seed(m_device_identity.ed25519_seed, m_device_identity.ed25519_pub_key);
 
             // Get the SHA256 of the Ed25519 public key
             types::sha256_digest_t digest{};
-            sha256::hash(m_device_identity.device_ed25519_pub_key, digest);
+            sha256::hash(m_device_identity.ed25519_pub_key, digest);
 
             // The device's node ID is the first 16 bytes of the SHA256 of the Ed25519 public key
-            std::memcpy(
-                m_device_identity.device_node_id.data(), digest.data(), m_device_identity.device_node_id.size());
+            std::memcpy(m_device_identity.node_id.data(), digest.data(), m_device_identity.node_id.size());
 
             // We now have our complete device identity. Write back to the files
             m_config.filesystem.write(types::file_t::CONFIG, utils::get_const_byte_span(m_device_identity), 0);
@@ -301,7 +307,7 @@ namespace bhop::active {
         types::error_t check_credentials() {
             // Get the device's long term Ed25519 public key from the stored seed
             types::ed25519_key_t rederived_ed25519_pub_key;
-            ed25519::get_pub_key_from_seed(m_device_identity.device_ed25519_seed, rederived_ed25519_pub_key);
+            ed25519::get_pub_key_from_seed(m_device_identity.ed25519_seed, rederived_ed25519_pub_key);
 
             // Get the SHA256 of the Ed25519 public key
             types::sha256_digest_t digest;
@@ -311,8 +317,8 @@ namespace bhop::active {
             types::node_id_t rederived_node_id;
             std::memcpy(rederived_node_id.data(), digest.data(), rederived_node_id.size());
 
-            if ((rederived_node_id != m_device_identity.device_node_id) ||
-                (rederived_ed25519_pub_key != m_device_identity.device_ed25519_pub_key)) {
+            if ((rederived_node_id != m_device_identity.node_id) ||
+                (rederived_ed25519_pub_key != m_device_identity.ed25519_pub_key)) {
                 return types::error_t::ERR_INVALID_CREDENTIALS;
             }
 

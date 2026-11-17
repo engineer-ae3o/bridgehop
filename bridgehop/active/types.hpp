@@ -49,9 +49,9 @@ namespace bhop::active {
     // Data stored in the config file
     struct config_file_t {
         uint64_t              handshake_counter{};
-        types::node_id_t      device_node_id{};
-        types::ed25519_seed_t device_ed25519_seed{};
-        types::ed25519_key_t  device_ed25519_pub_key{};
+        types::node_id_t      node_id{};
+        types::ed25519_seed_t ed25519_seed{};
+        types::ed25519_key_t  ed25519_pub_key{};
     };
 
     // An efficient bitmask representing the contact slots that are in use

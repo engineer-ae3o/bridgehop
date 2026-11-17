@@ -41,7 +41,7 @@ namespace bhop::active {
         }
 
         types::error_t open(const types::node_id_t& peer) {
-            if (get_session_state(peer) != state_t::NONE) {
+            if (get_session_state_with(peer) != state_t::NONE) {
                 return types::error_t::ERR_SESSION_ALREADY_EXIST_WITH_PEER;
             }
 
@@ -52,7 +52,7 @@ namespace bhop::active {
         }
 
         types::error_t close(const types::node_id_t& peer) {
-            if (get_session_state(peer) == state_t::NONE) {
+            if (get_session_state_with(peer) == state_t::NONE) {
                 return types::error_t::ERR_SESSION_NOT_EXIST_WITH_PEER;
             }
 
@@ -63,7 +63,7 @@ namespace bhop::active {
         }
 
         types::error_t send(const types::node_id_t& peer, std::span<const uint8_t> message) {
-            switch (get_session_state(peer)) {
+            switch (get_session_state_with(peer)) {
                 case state_t::NONE:
                     // If a session doesn't exist with the peer,
                     // try to open one before attempting to send
@@ -99,12 +99,11 @@ namespace bhop::active {
                     (void)close(session.peer_id);
                 }
             }
-            system::secure_memset(utils::get_byte_span(m_sessions));
         }
 
-        state_t get_session_state(const types::node_id_t& peer) const {
+        state_t get_session_state_with(const types::node_id_t& peer) const {
             for (const auto& session : m_sessions) {
-                if (peer == session.peer_id) {
+                if ((session.state != state_t::NONE) && (peer == session.peer_id)) {
                     return session.state;
                 }
             }

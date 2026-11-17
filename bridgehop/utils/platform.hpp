@@ -26,12 +26,13 @@ namespace bhop::platform {
     template<class T>
     concept transport =
         requires(T& type, std::span<const uint8_t> packet, void (*callback)(void*, std::span<uint8_t>), void* ctx) {
-            // Transfer data over the physical layer.
-            { type.transmit(packet) };
             // Since reception is an inherently asynchronous event, we register a callback that gets
             // called when a packet is received, and the app passes a span to packet to our callback
-            // The library only calls this once at startup
-            { type.register_recv_cb(callback, ctx) };
+            // init initializes necessary state by the transport object
+            { type.init(callback, ctx) };
+            { type.deinit() };
+            // Transfer data over the physical layer.
+            { type.transmit(packet) };
         };
 
     template<class T>
@@ -40,6 +41,8 @@ namespace bhop::platform {
                              void (*callback)(void*, typename T::timer_handle_t),
                              void*    ctx,
                              uint32_t timeout_ms) {
+        { type.init() };
+        { type.deinit() };
         // Register a callback to be called after a timeout. Returns the ID of the created timer.
         // The timer for the callback should be started immediately.
         { type.register_callback(callback, ctx, timeout_ms) } -> std::same_as<typename T::timer_handle_t>;
@@ -50,6 +53,8 @@ namespace bhop::platform {
     template<class T>
     concept filesystem = requires(
         T& type, types::file_t file, std::span<uint8_t> rw_data, std::span<const uint8_t> ro_data, uint32_t offset) {
+        { type.init() };
+        { type.deinit() };
         // Read and write into files used by this library. By the time the application calls into this
         // library, these files should have already been opened. Errors on file ops should be handled by
         // the caller since those failure modes are invisible to the library and are implementation details.
@@ -59,6 +64,8 @@ namespace bhop::platform {
 
     template<class T>
     concept mutex = requires(T& type) {
+        { type.init() };
+        { type.deinit() };
         // Should block indefinitely till the mutex is released
         { type.take() };
         // Straightforward. Releases the taken mutex
