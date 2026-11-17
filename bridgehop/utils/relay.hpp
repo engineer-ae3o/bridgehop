@@ -4,6 +4,7 @@
 #include "utils/constants.hpp"
 #include "utils/platform.hpp"
 #include "utils/packet.hpp"
+#include "utils/timer.hpp"
 #include "utils/cache.hpp"
 
 #include <span>
@@ -17,7 +18,7 @@ namespace bhop::utils {
     // should be dropped dead in its tracks or we are to cache its ID
     // Returns true if we are to drop the packet. False if the packet
     // has its ID cached and is to be processed further.
-    template<platform::system system, std::size_t N, platform::sha256 sha256>
+    template<platform::sha256 sha256, platform::system system, std::size_t N>
     [[nodiscard]] inline bool
     drop_or_cache_packet(std::span<const uint8_t> packet, dedupe::cache_t<system, N>& cache, uint32_t& debug_counter) {
         const auto* header = packet::get_header_of(packet);
@@ -112,9 +113,15 @@ namespace bhop::utils {
         return false;
     }
 
-    template<platform::rng rng>
-    inline void
-    relay_packet(std::span<uint8_t> packet, platform::transport auto& transport, platform::timer auto& timer) {
+    template<platform::rng       rng,
+             platform::timer     timers_t,
+             platform::transport transport_t,
+             bool                is_active_node,
+             platform::system    system,
+             std::size_t         N>
+    inline void relay_packet(std::span<uint8_t>                                   packet,
+                             node_timer_t<timers_t, transport_t, is_active_node>& node_timer,
+                             dedupe::cache_t<system, N>&                          cache) {
         auto* header = packet::get_header_of(packet);
         if (header == nullptr) {
             // Invalid header. Drop
@@ -139,10 +146,12 @@ namespace bhop::utils {
         const uint32_t     timeout_ms =
             config::PROPAGATION_DELAY_MIN_MS + static_cast<uint32_t>((static_cast<uint64_t>(random) * span) >> 32);
 
-        // TODO: Register the retransmission callback to fire after the random delay
-        (void)timer;
-        (void)transport;
-        (void)timeout_ms;
+        // Register the retransmission callback to fire after the random delay
+        const bool ret = node_timer.relay_pending_packet(packet, timeout_ms);
+        if (!ret) {
+            // Failed to register a timer for this packet. Remove from our dedupe cache and drop
+            (void)cache.remove_packet(header->packet_id);
+        }
 
         // The protocol spec says we can cancel a pending relay if we overhear the already pending packet from another node,
         // but this won't matter in practice since the re-received packet would get dropped due to the dedupe cache.

@@ -5,6 +5,7 @@
 #include "utils/config.hpp"
 #include "utils/common.hpp"
 #include "active/types.hpp"
+#include "utils/timer.hpp"
 #include "utils/types.hpp"
 
 #include <span>
@@ -14,19 +15,19 @@
 
 namespace bhop::active {
 
-    template<platform::transport   transport,
-             platform::filesystem  filesystem,
-             platform::timer       timers,
-             platform::mutex       mutex,
-             platform::aes_128_ccm aes_128_ccm,
-             platform::ed25519     ed25519,
-             platform::x25519      x25519,
-             platform::rng         rng,
-             platform::sha256      sha256,
-             platform::system      system>
+    template<platform::transport   transport_t,
+             platform::filesystem  filesystem_t,
+             platform::timer       timers_t,
+             platform::mutex       mutex_t,
+             platform::aes_128_ccm aes_128_ccm_t,
+             platform::ed25519     ed25519_t,
+             platform::x25519      x25519_t,
+             platform::rng         rng_t,
+             platform::sha256      sha256_t,
+             platform::system      system_t>
     class session_t {
     public:
-        using tick_type_t = typename system::tick_type_t;
+        using tick_type_t = typename system_t::tick_type_t;
 
         enum class [[nodiscard]] state_t : uint8_t {
             NONE,
@@ -34,8 +35,10 @@ namespace bhop::active {
             ESTABLISHED,
         };
 
-        void init(const config_t<transport, filesystem, timers, mutex>* config) {
-            m_config = config;
+        void init(const config_t<transport_t, filesystem_t, timers_t, mutex_t>* config,
+                  node_timer_t<timers_t, transport_t, true>*                    node_timer) {
+            m_config     = config;
+            m_node_timer = node_timer;
         }
 
         types::error_t open(const types::node_id_t& peer) {
@@ -111,15 +114,8 @@ namespace bhop::active {
     private:
         // A pointer to the config struct of the active node.
         // Prevents us from copying secrets of the node.
-        const config_t<transport, filesystem, timers, mutex>* m_config = nullptr;
-
-        enum class session_timeout_t : uint8_t {
-            HANDSHAKE_TIMEOUT,               // Timeout while waiting for the responder handshake packet
-            SESSION_IDLE_TIMEOUT,            // Timeout for session activity
-            MESSAGE_DATA_REASSEMBLY_TIMEOUT, // Timeout for each data packet
-            MESSAGE_ACK_WAIT_TIMEOUT,        //
-            MESSAGE_ACK_COPY_SEND_TIMEOUT,   //
-        };
+        const config_t<transport_t, filesystem_t, timers_t, mutex_t>* m_config     = nullptr;
+        node_timer_t<timers_t, transport_t, true>*                    m_node_timer = nullptr;
 
         struct direction_data_t {
             // Session key and IV data for transfers/reception

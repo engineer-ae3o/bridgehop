@@ -3,6 +3,7 @@
 
 #include "utils/types.hpp"
 #include "utils/relay.hpp"
+#include "utils/timer.hpp"
 #include "utils/cache.hpp"
 #include "utils/config.hpp"
 #include "utils/packet.hpp"
@@ -21,16 +22,16 @@
 
 namespace bhop::active {
 
-    template<platform::transport   transport,
-             platform::filesystem  filesystem,
-             platform::timer       timers,
-             platform::mutex       mutex,
-             platform::aes_128_ccm aes_128_ccm,
-             platform::ed25519     ed25519,
-             platform::x25519      x25519,
-             platform::rng         rng,
-             platform::sha256      sha256,
-             platform::system      system>
+    template<platform::transport   transport_t,
+             platform::filesystem  filesystem_t,
+             platform::timer       timers_t,
+             platform::mutex       mutex_t,
+             platform::aes_128_ccm aes_128_ccm_t,
+             platform::ed25519     ed25519_t,
+             platform::x25519      x25519_t,
+             platform::rng         rng_t,
+             platform::sha256      sha256_t,
+             platform::system      system_t>
     class node_t {
     public:
         node_t() = default;
@@ -45,7 +46,7 @@ namespace bhop::active {
         node_t& operator=(node_t&&)      = delete;
 
         // Initialize the library as an active node
-        types::error_t init(const config_t<transport, filesystem, timers, mutex>& config) {
+        types::error_t init(const config_t<transport_t, filesystem_t, timers_t, mutex_t>& config) {
             if (m_is_initialized) {
                 return types::error_t::ERR_INVALID_STATE;
             }
@@ -67,7 +68,7 @@ namespace bhop::active {
             m_config.timer.init();
 
             // Initialize the sessions layer
-            m_sessions.init(&m_config);
+            m_sessions.init(&m_config, &m_node_timer);
 
             if (m_config.is_first_boot) [[unlikely]] {
                 // Perform one time setup on first boot
@@ -227,13 +228,17 @@ namespace bhop::active {
         }
 
     private:
+        // Has to be created first since some other members can hold a reference to its members
+        config_t<transport_t, filesystem_t, timers_t, mutex_t> m_config{};
+
         bool     m_is_initialized{};
         uint32_t m_debug_counter{};
 
-        config_t<transport, filesystem, timers, mutex> m_config{};
-
         // The dedupe cache of previously seen packets
-        dedupe::cache_t<system, config::DEDUPE_CACHE_SIZE> m_cache{};
+        dedupe::cache_t<system_t, config::DEDUPE_CACHE_SIZE> m_cache{};
+
+        // Handles all timers and callback registration
+        node_timer_t<timers_t, transport_t, true> m_node_timer{m_config.timer, m_config.transport};
 
         // The details of the config file. Read once at boot
         config_file_t m_device_identity{};
@@ -242,14 +247,24 @@ namespace bhop::active {
         contacts_file_header_t m_contacts_header{};
 
         // Handles all events related to sessions
-        session_t<transport, filesystem, timers, mutex, aes_128_ccm, ed25519, x25519, rng, sha256, system> m_sessions{};
+        session_t<transport_t,
+                  filesystem_t,
+                  timers_t,
+                  mutex_t,
+                  aes_128_ccm_t,
+                  ed25519_t,
+                  x25519_t,
+                  rng_t,
+                  sha256_t,
+                  system_t>
+            m_sessions{};
 
         // Where the contact slots start in the contacts file
         static constexpr uint32_t CONTACTS_FILE_SLOTS_OFFSET = sizeof(contacts_file_header_t);
 
         class scoped_lock_t {
         public:
-            explicit scoped_lock_t(mutex& lock) : m_lock(lock) {
+            explicit scoped_lock_t(mutex_t& lock) : m_lock(lock) {
                 m_lock.take();
             }
             ~scoped_lock_t() {
@@ -262,7 +277,7 @@ namespace bhop::active {
             scoped_lock_t& operator=(const scoped_lock_t&) = delete;
 
         private:
-            mutex& m_lock;
+            mutex_t& m_lock;
         };
 
         void cleanup() {
@@ -270,8 +285,9 @@ namespace bhop::active {
                 scoped_lock_t lock(m_config.mutex);
                 m_sessions.close_all();
                 m_cache.erase();
-                system::secure_memset(utils::get_byte_span(m_device_identity));
-                system::secure_memset(utils::get_byte_span(m_contacts_header));
+                m_node_timer.cancel_all();
+                system_t::secure_memset(utils::get_byte_span(m_device_identity));
+                system_t::secure_memset(utils::get_byte_span(m_contacts_header));
                 m_config.timer.deinit();
                 m_config.filesystem.deinit();
                 m_config.transport.deinit();
@@ -283,14 +299,14 @@ namespace bhop::active {
 
         void one_time_setup() {
             // Generate the device's long term identity
-            rng::get(m_device_identity.ed25519_seed);
+            rng_t::get(m_device_identity.ed25519_seed);
 
             // Derive the Ed25519 public key from the seed
-            ed25519::get_pub_key_from_seed(m_device_identity.ed25519_seed, m_device_identity.ed25519_pub_key);
+            ed25519_t::get_pub_key_from_seed(m_device_identity.ed25519_seed, m_device_identity.ed25519_pub_key);
 
             // Get the SHA256 of the Ed25519 public key
             types::sha256_digest_t digest{};
-            sha256::hash(m_device_identity.ed25519_pub_key, digest);
+            sha256_t::hash(m_device_identity.ed25519_pub_key, digest);
 
             // The device's node ID is the first 16 bytes of the SHA256 of the Ed25519 public key
             std::memcpy(m_device_identity.node_id.data(), digest.data(), m_device_identity.node_id.size());
@@ -309,11 +325,11 @@ namespace bhop::active {
 
             // Get the device's long term Ed25519 public key from the stored seed
             types::ed25519_key_t rederived_ed25519_pub_key;
-            ed25519::get_pub_key_from_seed(m_device_identity.ed25519_seed, rederived_ed25519_pub_key);
+            ed25519_t::get_pub_key_from_seed(m_device_identity.ed25519_seed, rederived_ed25519_pub_key);
 
             // Get the SHA256 of the Ed25519 public key
             types::sha256_digest_t digest;
-            sha256::hash(rederived_ed25519_pub_key, digest);
+            sha256_t::hash(rederived_ed25519_pub_key, digest);
 
             // The device's node ID is the first 16 bytes of the SHA256 of the Ed25519 public key
             types::node_id_t rederived_node_id;
@@ -343,9 +359,8 @@ namespace bhop::active {
             scoped_lock_t lock(node->m_config.mutex);
 
             // Decide whether to drop the packet immediately or further check it
-            if (utils::drop_or_cache_packet<system, config::DEDUPE_CACHE_SIZE, sha256>(
-                    packet, node->m_cache, node->m_debug_counter)) {
-                // Packet dropped. Return. Nothing to do
+            if (utils::drop_or_cache_packet<sha256_t>(packet, node->m_cache, node->m_debug_counter)) {
+                // Packet dropped.
                 return;
             }
 
@@ -367,7 +382,7 @@ namespace bhop::active {
                 }
             } else {
                 // Retransmit packet since not addressed to us
-                utils::relay_packet<rng>(packet, node->m_config.transport, node->m_config.timer);
+                utils::relay_packet<rng_t>(packet, node->m_node_timer, node->m_cache);
             }
         }
     };

@@ -1,6 +1,7 @@
 #pragma once
 
 
+#include "utils/timer.hpp"
 #include "utils/types.hpp"
 #include "utils/relay.hpp"
 #include "utils/cache.hpp"
@@ -20,12 +21,12 @@ namespace bhop::passive {
         mutex_t     mutex{};
     };
 
-    template<platform::transport transport,
-             platform::timer     timer,
-             platform::mutex     mutex,
-             platform::rng       rng,
-             platform::sha256    sha256,
-             platform::system    system>
+    template<platform::transport transport_t,
+             platform::timer     timers_t,
+             platform::mutex     mutex_t,
+             platform::rng       rng_t,
+             platform::sha256    sha256_t,
+             platform::system    system_t>
     class node_t {
     public:
         node_t() = default;
@@ -40,7 +41,7 @@ namespace bhop::passive {
         node_t& operator=(node_t&&)      = delete;
 
         // Initialize the library as a passive node
-        types::error_t init(const config_t<transport, timer, mutex>& config) {
+        types::error_t init(const config_t<transport_t, timers_t, mutex_t>& config) {
             if (m_is_initialized) {
                 return types::error_t::ERR_INVALID_STATE;
             }
@@ -81,17 +82,21 @@ namespace bhop::passive {
         }
 
     private:
+        // Has to be created first since some other members can hold a reference to its members
+        config_t<transport_t, timers_t, mutex_t> m_config{};
+
         bool     m_is_initialized{};
         uint32_t m_debug_counter{};
 
-        config_t<transport, timer, mutex> m_config{};
-
         // The dedupe cache of previously seen packets
-        dedupe::cache_t<system, config::DEDUPE_CACHE_SIZE> m_cache{};
+        dedupe::cache_t<system_t, config::DEDUPE_CACHE_SIZE> m_cache{};
+
+        // Handles all timers and callback registration
+        node_timer_t<timers_t, transport_t, false> m_node_timer{m_config.timer, m_config.transport};
 
         class scoped_lock_t {
         public:
-            explicit scoped_lock_t(mutex& lock) : m_lock(lock) {
+            explicit scoped_lock_t(mutex_t& lock) : m_lock(lock) {
                 m_lock.take();
             }
             ~scoped_lock_t() {
@@ -104,13 +109,14 @@ namespace bhop::passive {
             scoped_lock_t& operator=(const scoped_lock_t&) = delete;
 
         private:
-            mutex& m_lock;
+            mutex_t& m_lock;
         };
 
         void cleanup() {
             {
                 scoped_lock_t lock(m_config.mutex);
                 m_cache.erase();
+                m_node_timer.cancel_all();
                 m_config.timer.deinit();
                 m_config.transport.deinit();
                 m_debug_counter  = {};
@@ -127,14 +133,13 @@ namespace bhop::passive {
             scoped_lock_t lock(node->m_config.mutex);
 
             // Decide whether to drop the packet immediately or further check it
-            if (utils::drop_or_cache_packet<system, config::DEDUPE_CACHE_SIZE, sha256>(
-                    packet, node->m_cache, node->m_debug_counter)) {
-                // Packet dropped. Return. Nothing to do
+            if (utils::drop_or_cache_packet<sha256_t>(packet, node->m_cache, node->m_debug_counter)) {
+                // Packet dropped.
                 return;
             }
 
             // Retransmit packet since passive nodes don't have any identity
-            utils::relay_packet<rng>(packet, node->m_config.transport, node->m_config.timer);
+            utils::relay_packet<rng_t>(packet, node->m_node_timer, node->m_cache);
         }
     };
 

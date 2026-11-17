@@ -11,7 +11,7 @@
 #include <optional>
 
 
-namespace bhop::timer {
+namespace bhop {
 
     template<platform::timer timer_t, platform::transport transport_t, bool is_active_node>
     class node_timer_t {
@@ -22,20 +22,8 @@ namespace bhop::timer {
         node_timer_t(timer_t& timer, transport_t& transport) : m_timer(timer), m_transport(transport) {
         }
 
-        // Close all pending timers
         ~node_timer_t() {
-            if constexpr (is_active_node) {
-                for (auto& timer : m_session_timers) {
-                    if (timer.has_value()) {
-                        m_timer.cancel_callback(timer.value());
-                    }
-                }
-            }
-            for (auto& slot : m_pending_packets) {
-                if (slot.timer.has_value()) {
-                    m_timer.cancel_callback(slot.timer.value());
-                }
-            }
+            cancel_all();
         }
 
         node_timer_t(const node_timer_t&)            = delete;
@@ -45,7 +33,7 @@ namespace bhop::timer {
 
         // Transmits a packet after a timeout.
         // Returns true if a timer could be created for the packet. False otherwise
-        bool relay_pending_packet(std::span<const uint8_t> packet, uint32_t timeout_ms) {
+        [[nodiscard]] bool relay_pending_packet(std::span<const uint8_t> packet, uint32_t timeout_ms) {
             if (packet.size() > config::MAX_PACKET_SIZE) {
                 return false;
             }
@@ -78,6 +66,24 @@ namespace bhop::timer {
             }
         }
 
+        // Cancel all pending timers
+        void cancel_all() {
+            if constexpr (is_active_node) {
+                for (auto& timer : m_session_timers) {
+                    if (timer.has_value()) {
+                        m_timer.cancel_callback(timer.value());
+                        timer = std::nullopt;
+                    }
+                }
+            }
+            for (auto& slot : m_pending_packets) {
+                if (slot.timer.has_value()) {
+                    m_timer.cancel_callback(slot.timer.value());
+                    slot.timer = std::nullopt;
+                }
+            }
+        }
+
     private:
         // The original timer and transport layer objects owned by a node.
         // Their lifetimes are managed by the calling node object.
@@ -89,7 +95,7 @@ namespace bhop::timer {
         // can't use a sentinel value reliably. A slot of std::nullopt means the slot is free
 
         // Session timers: Each open session (in active nodes) requires a timer (mandated by the spec).
-        // There are 5 timer types each session can have, but they don't all need to run concurrently
+        // There are about 5 timer types each session can have, but they don't all need to run concurrently
         // because they are from different states of the session, so we can store all these timers in a
         // single slot for that session, keyed by the session index (0 - MAX_ACTIVE_SESSIONS). This
         // guarantees that, for a session during normal operation, starting a timer will not fail.
@@ -102,12 +108,12 @@ namespace bhop::timer {
         // known at runtime, the value is capped (MAX_PENDING_PACKETS_TO_RELAY) and any attempt to pend
         // more packets than we have available storage for will result in the packet being dropped.
         struct pending_packet_data_t {
-            std::optional<timer_handle_t> timer;
+            std::optional<timer_handle_t> timer{};
             // When a node receives a packet, the buffer in which the packet is stored is owned by the
             // transport layer, so when the timer finishes running, it is not guaranteed that the packet
             // is still in the origin buffer, so we have to copy and store the packet data here.
-            std::array<uint8_t, config::MAX_PACKET_SIZE> packet;
-            std::size_t                                  packet_size;
+            std::array<uint8_t, config::MAX_PACKET_SIZE> packet{};
+            std::size_t                                  packet_size{};
         };
         std::array<pending_packet_data_t, config::MAX_PENDING_PACKETS_TO_RELAY> m_pending_packets{};
 
@@ -123,4 +129,4 @@ namespace bhop::timer {
         }
     };
 
-} // namespace bhop::timer
+} // namespace bhop
