@@ -391,7 +391,7 @@ A confirmation tells the sender that the target node received every chunk, put t
 2. Track the message waiting for confirmation by peer. There is at most one per session.
 3. When a confirmation arrives, open it with the receive key, the nonce from the ack type tag and the receive ack counter, and the confirmation authentication fields (using the tag of the message waiting). If it is valid, report the message as confirmed and advance the receive ack counter. A valid confirmation also refreshes the session timer. If no message is waiting, the confirmation is dropped.
 4. Later copies of the same confirmation are identical packets, so the duplicate cache drops them. If the cache has already forgotten them, they fail the tag check because the receive ack counter has moved on.
-5. When the timer ends, send a close packet with reason 3 and erase the session, and report the message as unconfirmed to the application. The application decides whether to send the message again.
+5. When the timer ends, send a close packet with reason 3 and erase the session, and report the message as unconfirmed (send failed) to the application. The application decides whether to send the message again.
 
 The session is erased because the counters are never sent. A message or confirmation that does not arrive leaves the counters of the two sides out of step, and neither side can then authenticate anything from the other until the session ends. Sending again with the same counter is not an option either, because that would use the same nonce with the same key for different data. A new session is the only safe way to recover. Selective retransmission is planned for a later version.
 
@@ -408,13 +408,13 @@ The number of messages waiting for confirmation at once is at most the maximum n
 | Crypto | SHA256, HKDF-SHA256, Ed25519 (public key from seed, sign, verify), X25519 (make key, agree), AES-128-CCM (seal, open), memory wipe |
 | Mutual exclusion | Keeps the library's state safe from concurrent access. Packets, timers and application calls can all arrive at any time. |
 | Identity and contacts | Loads and saves the seed. Looks up a contact by ID. Reads and writes the last handshake counter seen from a contact. Reads and writes this device's handshake counter. |
-| Event sink | Receives: message received, message incomplete, session opened, session closed (with reason), send result (confirmed, unconfirmed, failed) |
+| Event sink | Receives: message received, message incomplete, session opened, session closed (with reason), send result (confirmed, unconfirmed) |
 
 Packet size: all devices in a network MUST agree beforehand on the largest packet size (MTU) of the transport. The protocol has no way to negotiate it. Chunk sizes (5.3) come from it, so devices with different values cannot reassemble each other's messages.
 
 Received packets MUST be passed to the library from a thread context, not from an interrupt handler, because handling a packet involves several checks and cryptographic work. If the underlying transport signals reception from an interrupt, the platform defers to a thread first and calls the library from there. The library has no scheduler of its own for this.
 
-Settings chosen at build or start: node role, starting hop count, cache size, relay delay, confirmation copies and gap, all timeouts, maximum sessions, maximum chunks, maximum messages waiting for confirmation.
+Settings chosen at build or start: node role, max (starting) hop count, cache size, relay delay, confirmation copies and gap, all timeouts, maximum sessions, maximum chunks, maximum messages waiting for confirmation.
 
 A passive only build needs the transport, clock, scheduler, random numbers, SHA256 and mutual exclusion.
 
@@ -422,7 +422,7 @@ A passive only build needs the transport, clock, scheduler, random numbers, SHA2
 
 Dropped silently, with no reply: unknown version, unassigned packet type, hop count above the maximum, wrong packet ID, unknown contact, bad signature, bad tag. Each increments an optional debug counter. A replayed or stale data, confirmation or close packet is a bad tag, because its nonce no longer matches the receiver's counters.
 
-Reported to the application: no session could be set up, message incomplete, message unconfirmed, session closed, message too large.
+Reported to the application: no session could be set up, message incomplete, message unconfirmed (treated as a message send fail), session closed, message too large.
 
 ## 12. Security summary and limits
 
