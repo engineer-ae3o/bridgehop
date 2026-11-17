@@ -110,11 +110,11 @@ namespace bhop::active {
                 return types::error_t::ERR_INVALID_STATE;
             }
 
-            if (!is_contact_stored(peer)) [[unlikely]] {
+            scoped_lock_t lock(m_config.mutex);
+            if (!is_contact_in_filesystem(peer)) [[unlikely]] {
                 return types::error_t::ERR_CONTACT_NOT_EXIST;
             }
 
-            scoped_lock_t lock(m_config.mutex);
             return m_sessions.open(peer);
         }
 
@@ -124,11 +124,11 @@ namespace bhop::active {
                 return types::error_t::ERR_INVALID_STATE;
             }
 
-            if (!is_contact_stored(peer)) [[unlikely]] {
+            scoped_lock_t lock(m_config.mutex);
+            if (!is_contact_in_filesystem(peer)) [[unlikely]] {
                 return types::error_t::ERR_CONTACT_NOT_EXIST;
             }
 
-            scoped_lock_t lock(m_config.mutex);
             return m_sessions.close(peer);
         }
 
@@ -139,11 +139,11 @@ namespace bhop::active {
                 return types::error_t::ERR_INVALID_STATE;
             }
 
-            if (!is_contact_stored(peer)) [[unlikely]] {
+            scoped_lock_t lock(m_config.mutex);
+            if (!is_contact_in_filesystem(peer)) [[unlikely]] {
                 return types::error_t::ERR_CONTACT_NOT_EXIST;
             }
 
-            scoped_lock_t lock(m_config.mutex);
             return m_sessions.send(peer, msg);
         }
 
@@ -156,10 +156,10 @@ namespace bhop::active {
                 return types::error_t::ERR_INVALID_STATE;
             }
 
-            if (is_contact_stored(node_id)) [[unlikely]] {
-                return types::error_t::ERR_CONTACT_ALREADY_EXISTS;
-            }
             scoped_lock_t lock(m_config.mutex);
+            if (!is_contact_in_filesystem(node_id)) [[unlikely]] {
+                return types::error_t::ERR_CONTACT_NOT_EXIST;
+            }
 
             // Find the first free slot in the file by getting the first 0 bit in the file header bitmask
             const auto index = utils::get_index_of_first_0_bit(m_contacts_header);
@@ -201,12 +201,7 @@ namespace bhop::active {
                 return false;
             }
             scoped_lock_t lock(m_config.mutex);
-
-            // TODO: Handle scanning of file to check for the contact's existence
-            (void)node_id;
-
-            // Contact is not on this device
-            return false;
+            return is_contact_in_filesystem(node_id);
         }
 
         // Gets the number of stored contacts. Don't need to say anything else
@@ -347,7 +342,7 @@ namespace bhop::active {
             // Determine whether we are the target of the packet
             if (node->m_device_identity.device_node_id == header->target_id) {
                 // Check whether we have the sender saved. Drop packet if we don't know the sender
-                if (node->is_contact_stored(header->sender_id)) {
+                if (node->is_contact_in_filesystem(header->sender_id)) {
                     // Process packet since addressed to us and we know the sender
                     node->m_sessions.process_packet(packet);
                 } else {
@@ -358,6 +353,14 @@ namespace bhop::active {
                 // Retransmit packet since not addressed to us
                 utils::relay_packet<rng>(packet, node->m_config.transport, node->m_config.timer);
             }
+        }
+
+        bool is_contact_in_filesystem(const types::node_id_t& node_id) {
+            // TODO: Handle scanning of file to check for the contact's existence
+            (void)node_id;
+
+            // Contact is not on this device
+            return false;
         }
     };
 
