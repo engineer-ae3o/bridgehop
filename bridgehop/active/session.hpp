@@ -10,7 +10,6 @@
 #include <span>
 #include <array>
 #include <cstdint>
-#include <algorithm>
 
 
 namespace bhop::active {

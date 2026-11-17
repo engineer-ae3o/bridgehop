@@ -210,7 +210,7 @@ namespace bhop::active {
         }
 
         // Get our node ID. Self explantory
-        [[nodiscard]] std::optional<types::node_id_t> get_our_node_id() const {
+        [[nodiscard]] std::optional<types::node_id_t> get_our_node_id() {
             if (!m_is_initialized) [[unlikely]] {
                 return std::nullopt;
             }
@@ -297,8 +297,10 @@ namespace bhop::active {
             std::memcpy(m_device_identity.node_id.data(), digest.data(), m_device_identity.node_id.size());
 
             // We now have our complete device identity. Write back to the files
-            m_config.filesystem.write(types::file_t::CONFIG, utils::get_const_byte_span(m_device_identity), 0);
+            // The config file is written last so that in the event of power loss mid write, on the next boot,
+            // the credentials check will fail and the application would be notified and redo the first boor check.
             m_config.filesystem.write(types::file_t::CONTACTS, utils::get_const_byte_span(m_contacts_header), 0);
+            m_config.filesystem.write(types::file_t::CONFIG, utils::get_const_byte_span(m_device_identity), 0);
         }
 
         types::error_t load_then_check_credentials() {
@@ -326,6 +328,14 @@ namespace bhop::active {
             return types::error_t::ERR_OK;
         }
 
+        bool is_contact_in_filesystem(const types::node_id_t& node_id) {
+            // TODO: Handle scanning of file to check for the contact's existence
+            (void)node_id;
+
+            // Contact is not in this device
+            return false;
+        }
+
         static void on_packet_reception(void* arg, std::span<uint8_t> packet) {
             auto* node = static_cast<node_t*>(arg);
             if (!node->m_is_initialized || packet.size() > config::MAX_PACKET_SIZE) {
@@ -347,7 +357,7 @@ namespace bhop::active {
             }
 
             // Determine whether we are the target of the packet
-            if (node->m_device_identity.device_node_id == header->target_id) {
+            if (node->m_device_identity.node_id == header->target_id) {
                 // Check whether we have the sender saved. Drop packet if we don't know the sender
                 if (node->is_contact_in_filesystem(header->sender_id)) {
                     // Process packet since addressed to us and we know the sender
@@ -360,14 +370,6 @@ namespace bhop::active {
                 // Retransmit packet since not addressed to us
                 utils::relay_packet<rng>(packet, node->m_config.transport, node->m_config.timer);
             }
-        }
-
-        bool is_contact_in_filesystem(const types::node_id_t& node_id) {
-            // TODO: Handle scanning of file to check for the contact's existence
-            (void)node_id;
-
-            // Contact is not on this device
-            return false;
         }
     };
 

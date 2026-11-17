@@ -46,12 +46,28 @@ namespace bhop::dedupe {
                     return;
                 }
                 // Get a reference to the oldest ID slot currently seen
-                if ((now_ms - oldest_slot->second) < (now_ms - timestamp_ms)) {
+                if ((now_ms - timestamp_ms) > (now_ms - oldest_slot->second)) {
                     oldest_slot = &slot;
                 }
             }
             // Store this packet's ID at the oldest used slot since no free slots
             *oldest_slot = element_t{new_packet, now_ms};
+        }
+
+        [[nodiscard]] constexpr bool remove_packet(const types::packet_id_t& new_packet) {
+            const tick_type_t now_ms = system::now_ms();
+            for (auto& [packet, timestamp_ms] : m_cache) {
+                // Free this slot up if it's passed its age of expiry
+                if (has_expired(timestamp_ms, now_ms)) {
+                    timestamp_ms = 0;
+                }
+                // Check for the packet to be removed in a used slot
+                if ((timestamp_ms != 0) && (packet == new_packet)) {
+                    timestamp_ms = 0;
+                    return true;
+                }
+            }
+            return false;
         }
 
         [[nodiscard]] constexpr bool is_packet_present(const types::packet_id_t& new_packet) {
@@ -68,6 +84,22 @@ namespace bhop::dedupe {
             }
             // Packet not present in the used slots of the cache
             return false;
+        }
+
+        [[nodiscard]] constexpr std::size_t get_num_of_used_slots() {
+            const tick_type_t now_ms = system::now_ms();
+            std::size_t       total  = 0;
+            for (auto& [packet, timestamp_ms] : m_cache) {
+                // Free this slot up if it's passed its age of expiry
+                if (has_expired(timestamp_ms, now_ms)) {
+                    timestamp_ms = 0;
+                }
+                // Slot is in use and the ID is in the cache
+                if (timestamp_ms != 0) {
+                    total++;
+                }
+            }
+            return total;
         }
 
     private:

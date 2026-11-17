@@ -43,27 +43,6 @@ namespace bhop::utils {
             return true;
         }
 
-        // Rederive the ID of the packet for validation of said packet's ID
-        // A valid packet contains a header then payload (body) as one contiguous byte packet. A valid
-        // header contains the hop count, packet ID, frame byte, reserved byte, sender ID and target ID.
-        // The payload follows immediately.
-        // This means we can move the span pointer by the size of the hop count and packet ID safely
-        constexpr uint32_t size_to_skip = sizeof(uint8_t) + sizeof(types::packet_id_t);
-
-        types::sha256_digest_t digest;
-        sha256::hash(packet.subspan(size_to_skip), digest);
-
-        // The packet ID is the first 8 bytes of the SHA256 of the entire payload excluding the frame byte
-        types::packet_id_t rederived_packet_id;
-        std::memcpy(rederived_packet_id.data(), digest.data(), rederived_packet_id.size());
-
-        // The packet ID we derived must match the one in the header
-        if (header->packet_id != rederived_packet_id) {
-            // The derived packet ID and the one in the packet's header don't match. Drop
-            debug_counter++;
-            return true;
-        }
-
         // Extra safety check. Not required by the spec, but is safe to add
         // Validate the length of the packet for the different types where we know can only have a fixed size
         const auto type = static_cast<packet::type_t>((header->frame >> constants::PACKET_TYPE_BIT_POS) &
@@ -102,6 +81,27 @@ namespace bhop::utils {
                 // Invalid or unknown packet type
                 debug_counter++;
                 return true;
+        }
+
+        // Rederive the ID of the packet for validation of said packet's ID
+        // A valid packet contains a header then payload (body) as one contiguous byte packet. A valid
+        // header contains the hop count, packet ID, frame byte, reserved byte, sender ID and target ID.
+        // The payload follows immediately.
+        // This means we can move the span pointer by the size of the hop count and packet ID safely
+        constexpr uint32_t size_to_skip = sizeof(uint8_t) + sizeof(types::packet_id_t);
+
+        types::sha256_digest_t digest;
+        sha256::hash(packet.subspan(size_to_skip), digest);
+
+        // The packet ID is the first 8 bytes of the SHA256 of the entire payload excluding the frame byte
+        types::packet_id_t rederived_packet_id;
+        std::memcpy(rederived_packet_id.data(), digest.data(), rederived_packet_id.size());
+
+        // The packet ID we derived must match the one in the header
+        if (header->packet_id != rederived_packet_id) {
+            // The derived packet ID and the one in the packet's header don't match. Drop
+            debug_counter++;
+            return true;
         }
 
         // Cache the packet ID only after the above have been validated

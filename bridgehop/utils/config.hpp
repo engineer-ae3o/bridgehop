@@ -48,17 +48,28 @@ namespace bhop::config {
     constexpr inline uint32_t REASSEMBLY_TIMEOUT_MS   = 45 * 1000;
     constexpr inline uint32_t MESSAGE_ACK_TIMEOUT_MS  = 120 * 1000;
 
-    // Maximum number of pending packets a relay can have and active pending timer callbacks
+    // Maximum number of pending packets a relay can have and active pending timer callbacks per node
+    // A session uses about 5 pending timer callbacks, and a the number a relay can have can vary
     constexpr inline uint32_t MAX_PENDING_PACKETS_TO_RELAY = 10;
-    constexpr inline uint32_t MAX_ACTIVE_TIMERS            = 20;
+    constexpr inline uint32_t NUM_OF_PENDING_TIMERS        = (MAX_ACTIVE_SESSIONS * 5) + MAX_PENDING_PACKETS_TO_RELAY;
 
     // Handshake rate limit: the minimum time that has to pass before another peer can send a handshake
     constexpr inline uint32_t MINIMUM_INTERVAL_PER_HANDSHAKE_ATTEMPT_MS = 5 * 1000;
 
+    // When transmitting a message ack packet, it is copied and transmitted a given number of times;
+    // each within a a random delay within this given range of the other.
+    constexpr inline uint32_t NUM_OF_MESSAGE_ACK_PACKET_COPIES       = 3;
+    constexpr inline uint32_t MESSAGE_ACK_PACKET_COPIES_DELAY_MIN_MS = 1 * 1000;
+    constexpr inline uint32_t MESSAGE_ACK_PACKET_COPIES_DELAY_MAX_MS = 5 * 1000;
+
 
     // Do NOT modify
-    static_assert(MAX_HOPS_PER_PACKET < constants::HOP_COUNT_BIT_MASK);
+    static_assert(NUM_OF_MESSAGE_ACK_PACKET_COPIES > 0);
+    static_assert(MAX_HOPS_PER_PACKET <= constants::HOP_COUNT_BIT_MASK);
     static_assert(MAX_CHUNKS_PER_MESSAGE <= std::numeric_limits<uint8_t>::max());
+
+    static_assert(PROPAGATION_DELAY_MAX_MS > PROPAGATION_DELAY_MIN_MS);
+    static_assert(MESSAGE_ACK_PACKET_COPIES_DELAY_MAX_MS > MESSAGE_ACK_PACKET_COPIES_DELAY_MIN_MS);
 
     static_assert(MAX_PACKET_SIZE > constants::HANDSHAKE_FULL_PACKET_SIZE);
     static_assert(MAX_PACKET_SIZE > constants::DATA_PACKET_METADATA_SIZE);

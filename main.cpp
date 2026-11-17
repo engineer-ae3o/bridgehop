@@ -115,23 +115,29 @@ using passive_node_t = bhop::passive::node_t<transport_t, timers_t, mutex_t, oth
 
 struct stateful {
 private:
-    // To silence the clangd warnings
+    // To silence warnings
     int internal = 0;
 
 public:
     // concept transport_t
-    void transmit(std::span<const uint8_t> packet) {
-        (void)packet;
-        (void)internal;
-    }
-    void register_recv_cb(void (*callback)(void*, std::span<uint8_t>), void* ctx) {
+    void init(void (*callback)(void*, std::span<uint8_t>), void* ctx) {
         (void)callback;
         (void)ctx;
+        (void)internal;
+    }
+    void deinit() {
+        (void)internal;
+    }
+    void transmit(std::span<const uint8_t> packet) {
+        (void)packet;
         (void)internal;
     }
 
     // concept filesystem_t
     using file_t = bhop::types::file_t;
+    void init() {
+        (void)internal;
+    }
     void read(file_t file, std::span<uint8_t> rw_data, uint32_t offset) {
         (void)file;
         (void)rw_data;

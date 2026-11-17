@@ -3,6 +3,7 @@
 
 #include "utils/constants.hpp"
 
+#include <array>
 #include <cstdint>
 #include <variant>
 

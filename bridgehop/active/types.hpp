@@ -7,8 +7,11 @@
 #include "utils/config.hpp"
 #include "utils/types.hpp"
 
+#include <span>
+#include <array>
 #include <cstdint>
 #include <variant>
+#include <utility>
 
 
 namespace bhop::active {
