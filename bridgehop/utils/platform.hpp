@@ -26,9 +26,11 @@ namespace bhop::platform {
     template<class T>
     concept transport =
         requires(T& type, std::span<const uint8_t> packet, void (*callback)(void*, std::span<uint8_t>), void* ctx) {
+            // init initializes necessary state used by the transport object and deinit tears them down
             // Since reception is an inherently asynchronous event, we register a callback that gets
             // called when a packet is received, and the app passes a span to packet to our callback
-            // init initializes necessary state by the transport object
+            // init should also register the packet reception callback. It is NOT ISR safe.
+            // deinit should unregister the callback so as not to hold a dangling reference to the node object
             { type.init(callback, ctx) };
             { type.deinit() };
             // Transfer data over the physical layer.
@@ -41,11 +43,13 @@ namespace bhop::platform {
                              void (*callback)(void*, typename T::timer_handle_t),
                              void*    ctx,
                              uint32_t timeout_ms) {
+        // init initializes necessary state used by the timer object and deinit tears them down
+        // deinit should also cancel all pending timers
         { type.init() };
         { type.deinit() };
         // Register a callback to be called after a timeout. Returns the ID of the created timer.
         // The timer for the callback should be started immediately.
-        { type.register_callback(callback, ctx, timeout_ms) } -> std::same_as<typename T::timer_handle_t>;
+        { type.reister_callback(callback, ctx, timeout_ms) } -> std::same_as<typename T::timer_handle_t>;
         // Cancels and deletes an already created callback with its ID
         { type.cancel_callback(timer) };
     };
@@ -53,6 +57,7 @@ namespace bhop::platform {
     template<class T>
     concept filesystem = requires(
         T& type, types::file_t file, std::span<uint8_t> rw_data, std::span<const uint8_t> ro_data, uint32_t offset) {
+        // init initializes necessary state used by the filesystem object and deinit tears them down
         { type.init() };
         { type.deinit() };
         // Read and write into files used by this library. By the time the application calls into this
@@ -64,6 +69,7 @@ namespace bhop::platform {
 
     template<class T>
     concept mutex = requires(T& type) {
+        // init initializes necessary state used by the mutex object and deinit tears them down
         { type.init() };
         { type.deinit() };
         // Should block indefinitely till the mutex is released

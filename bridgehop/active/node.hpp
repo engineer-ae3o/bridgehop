@@ -58,8 +58,14 @@ namespace bhop::active {
             // Copy passed in configuration
             m_config = config;
 
-            // The mutex lifetime is handled manually because we have to end it before calling cleanup()
+            // Initialize the mutex and take it
+            m_config.mutex.init();
             m_config.mutex.take();
+
+            // Initialize other used resources
+            m_config.transport.init(on_packet_reception, this);
+            m_config.filesystem.init();
+            m_config.timer.init();
 
             // Initialize the sessions layer
             m_sessions.init(&m_config);
@@ -68,22 +74,12 @@ namespace bhop::active {
                 // Perform one time setup on first boot
                 one_time_setup();
             } else [[likely]] {
-                // Load the config file and contacts file header and cache them since not first boot
-                m_config.filesystem.read(types::file_t::CONFIG, utils::get_byte_span(m_device_identity), 0);
-                m_config.filesystem.read(types::file_t::CONTACTS, utils::get_byte_span(m_contacts_header), 0);
-
                 // Validate the just read credentials
-                if (auto ret = check_credentials(); ret != types::error_t::ERR_OK) {
+                if (auto ret = load_then_check_credentials(); ret != types::error_t::ERR_OK) {
                     m_config.mutex.give();
                     cleanup();
                     return ret;
                 }
-            }
-
-            // Register our packet received callback once
-            if (!m_is_cb_registered) {
-                m_config.transport.register_recv_cb(on_packet_reception, this);
-                m_is_cb_registered = true;
             }
 
             m_is_initialized = true;
@@ -232,9 +228,7 @@ namespace bhop::active {
         }
 
     private:
-        bool m_is_initialized{};
-        bool m_is_cb_registered{};
-
+        bool     m_is_initialized{};
         uint32_t m_debug_counter{};
 
         config_t<transport, filesystem, timers, mutex> m_config{};
@@ -279,10 +273,13 @@ namespace bhop::active {
                 m_cache.erase();
                 system::secure_memset(utils::get_byte_span(m_device_identity));
                 system::secure_memset(utils::get_byte_span(m_contacts_header));
-                m_debug_counter = {};
+                m_config.timer.deinit();
+                m_config.filesystem.deinit();
+                m_config.transport.deinit();
+                m_debug_counter  = {};
+                m_is_initialized = false;
             }
-            m_config         = {};
-            m_is_initialized = false;
+            m_config.mutex.deinit();
         }
 
         void one_time_setup() {
@@ -304,7 +301,11 @@ namespace bhop::active {
             m_config.filesystem.write(types::file_t::CONTACTS, utils::get_const_byte_span(m_contacts_header), 0);
         }
 
-        types::error_t check_credentials() {
+        types::error_t load_then_check_credentials() {
+            // Load the config file and contacts file header
+            m_config.filesystem.read(types::file_t::CONFIG, utils::get_byte_span(m_device_identity), 0);
+            m_config.filesystem.read(types::file_t::CONTACTS, utils::get_byte_span(m_contacts_header), 0);
+
             // Get the device's long term Ed25519 public key from the stored seed
             types::ed25519_key_t rederived_ed25519_pub_key;
             ed25519::get_pub_key_from_seed(m_device_identity.ed25519_seed, rederived_ed25519_pub_key);

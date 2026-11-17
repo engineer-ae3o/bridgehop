@@ -42,43 +42,46 @@ namespace bhop::passive {
         // Initialize the library as a passive node
         types::error_t init(const config_t<transport, timer, mutex>& config) {
             if (m_is_initialized) {
-                return types::error_t ::ERR_INVALID_STATE;
+                return types::error_t::ERR_INVALID_STATE;
             }
 
             // Copy passed in configuration
             m_config = config;
+
+            // Initialize the mutex and take it
+            m_config.mutex.init();
             scoped_lock_t lock(m_config.mutex);
 
-            // Register our packet received callback once
-            if (!m_is_cb_registered) {
-                m_config.transport.register_recv_cb(on_packet_reception, this);
-                m_is_cb_registered = true;
-            }
+            // Initialize other used resources
+            m_config.transport.init(on_packet_reception, this);
+            m_config.timer.init();
 
             m_is_initialized = true;
-            return types::error_t ::ERR_OK;
+            return types::error_t::ERR_OK;
         }
 
         // Deinitialize the library
         types::error_t deinit() {
             if (!m_is_initialized) {
-                return types::error_t ::ERR_INVALID_STATE;
+                return types::error_t::ERR_INVALID_STATE;
             }
             cleanup();
-            return types::error_t ::ERR_OK;
+            return types::error_t::ERR_OK;
         }
 
         // A passive node doesn't do much work. It only does active work when a packet arrives.
 
         // Gets the debug counter. Pretty self explanatory
-        [[nodiscard]] uint32_t get_debug_counter() const {
+        [[nodiscard]] std::optional<uint32_t> get_debug_counter() const {
+            if (!m_is_initialized) [[unlikely]] {
+                return std::nullopt;
+            }
+            // No need for a lock. 32 bit loads are already atomic on relevant architectures
             return m_debug_counter;
         }
 
     private:
-        bool m_is_initialized{};
-        bool m_is_cb_registered{};
-
+        bool     m_is_initialized{};
         uint32_t m_debug_counter{};
 
         config_t<transport, timer, mutex> m_config{};
@@ -108,10 +111,12 @@ namespace bhop::passive {
             {
                 scoped_lock_t lock(m_config.mutex);
                 m_cache.erase();
-                m_debug_counter = {};
+                m_config.timer.deinit();
+                m_config.transport.deinit();
+                m_debug_counter  = {};
+                m_is_initialized = false;
             }
-            m_config         = {};
-            m_is_initialized = false;
+            m_config.mutex.deinit();
         }
 
         static void on_packet_reception(void* arg, std::span<uint8_t> packet) {
