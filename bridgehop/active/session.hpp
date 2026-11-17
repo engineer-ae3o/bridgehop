@@ -113,6 +113,14 @@ namespace bhop::active {
         // Prevents us from copying secrets of the node.
         const config_t<transport, filesystem, timers, mutex>* m_config = nullptr;
 
+        enum class session_timeout_t : uint8_t {
+            HANDSHAKE_TIMEOUT,               // Timeout while waiting for the responder handshake packet
+            SESSION_IDLE_TIMEOUT,            // Timeout for session activity
+            MESSAGE_DATA_REASSEMBLY_TIMEOUT, // Timeout for each data packet
+            MESSAGE_ACK_WAIT_TIMEOUT,        //
+            MESSAGE_ACK_COPY_SEND_TIMEOUT,   //
+        };
+
         struct direction_data_t {
             // Session key and IV data for transfers/reception
             types::aes_nonce_t session_iv{};

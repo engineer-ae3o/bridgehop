@@ -43,6 +43,7 @@ namespace bhop::platform {
                              void (*callback)(void*, typename T::timer_handle_t),
                              void*    ctx,
                              uint32_t timeout_ms) {
+        typename T::timer_handle_t;
         // init initializes necessary state used by the timer object and deinit tears them down
         // deinit should also cancel all pending timers
         { type.init() };

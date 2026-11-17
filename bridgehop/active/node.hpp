@@ -10,7 +10,6 @@
 #include "active/types.hpp"
 #include "active/session.hpp"
 #include "utils/platform.hpp"
-#include "utils/constants.hpp"
 
 #include <bit>
 #include <span>
@@ -153,8 +152,8 @@ namespace bhop::active {
             }
 
             scoped_lock_t lock(m_config.mutex);
-            if (!is_contact_in_filesystem(node_id)) [[unlikely]] {
-                return types::error_t::ERR_CONTACT_NOT_EXIST;
+            if (is_contact_in_filesystem(node_id)) [[unlikely]] {
+                return types::error_t::ERR_CONTACT_ALREADY_EXISTS;
             }
 
             // Find the first free slot in the file by getting the first 0 bit in the file header bitmask
