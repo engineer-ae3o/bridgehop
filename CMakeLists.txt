@@ -27,7 +27,7 @@ set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE}")
 
 # Build flags
 set(CMAKE_C_FLAGS "-Wall -Wduplicated-branches -Wstrict-aliasing=2 -Wduplicated-cond -Werror \
-                   -Wlogical-op -Wextra -Wshadow -Wno-conversion -Wwrite-strings -Wformat=2 \
+                   -Wlogical-op -Wextra -Wshadow -Wconversion -Wwrite-strings -Wformat=2 \
                    -fstrict-overflow -fstrict-aliasing -Wdouble-promotion -fstack-usage \
                    -Wnull-dereference -Wcast-align -Wunused-variable -Wunused-parameter")
 
@@ -86,5 +86,5 @@ add_custom_target(format
     COMMENT "Formatting version controlled files...."
 )
 else()
-message(WARNING "clang-format not found. Formatting will not be availabe for this target.")
+message(WARNING "clang-format not found. Formatting will not be available for this target.")
 endif()

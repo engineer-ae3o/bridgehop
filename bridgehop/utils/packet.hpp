@@ -1,10 +1,11 @@
 #pragma once
 
 
-#include "utils/bhop_constants.hpp"
+#include "utils/constants.hpp"
 #include "utils/types.hpp"
 
-#include <array>
+#include <new>
+#include <span>
 #include <memory>
 #include <cstring>
 #include <cstdint>
@@ -14,56 +15,56 @@ namespace bhop::packet {
 
     // The packet header. Never encrypted.
     struct [[__gnu__::__packed__, __gnu__::__may_alias__]] header_t {
-        uint8_t           frame{};     // Holds the TTL, protocol version and packet type
-        bhop::packet_id_t packet_id{}; // The hash of the entire payload excluding the frame
-        bhop::node_id_t   sender_id{}; // The node ID of the sender
-        bhop::node_id_t   target_id{}; // The node ID of the target
+        uint8_t            hop_count{}; // The 4 bit hop count and the 4 bit reserved space
+        types::packet_id_t packet_id{}; // The hash of the entire payload excluding the hop_count
+        uint8_t            frame{};     // The protocol version and packet type
+        uint8_t            reserved{};  // Reserved by the spec. Not used in v1
+        types::node_id_t   sender_id{}; // The node ID of the sender
+        types::node_id_t   target_id{}; // The node ID of the target
     };
 
     // The different payload types
     struct [[__gnu__::__packed__, __gnu__::__may_alias__]] handshake_t {
-        uint64_t                  counter{};         // Sender's handshake counter
-        bhop::x25519_key_t        x25519_pub_key{};  // Sender's ephemeral ECDH public key
-        bhop::ed25519_signature_t signature{};       // Sender's EdDSA (R, S) signature
-        bhop::ed25519_key_t       ed25519_pub_key{}; // Sender's long term EdDSA public key
+        uint64_t                   counter{};           // Sender's handshake counter
+        types::x25519_key_t        x25519_pub_key{};    // Sender's ephemeral ECDH public key
+        types::ed25519_signature_t ed25519_signature{}; // Sender's EdDSA (R, S) signature
+        types::ed25519_key_t       ed25519_pub_key{};   // Sender's long term EdDSA public key
     };
 
     struct [[__gnu__::__packed__, __gnu__::__may_alias__]] data_t {
-        bhop::aes_auth_tag_t auth_tag{};    // Authentication tag
-        uint32_t             msg_counter{}; // Sender's message counter
-        uint8_t              num_chunks{};  // Number of chunks for this message
-        uint8_t              chunk_idx{};   // Index of this chunk in the message
+        types::aes_auth_tag_t auth_tag{};   // Authentication tag
+        uint8_t               num_chunks{}; // Number of chunks for this message
+        uint8_t               chunk_idx{};  // Index of this chunk in the message
     };
 
     struct [[__gnu__::__packed__, __gnu__::__may_alias__]] message_ack_t {
-        bhop::aes_auth_tag_t auth_tag{};    // Authentication tag
-        uint32_t             msg_counter{}; // Sender's message counter
-        uint32_t             ack_counter{}; // Counter of the message sent
+        types::aes_auth_tag_t auth_tag{}; // Authentication tag
+        uint8_t               constant{}; // Protocol constant
     };
 
     struct [[__gnu__::__packed__, __gnu__::__may_alias__]] close_t {
-        bhop::aes_auth_tag_t          auth_tag{};    // Authentication tag
-        uint32_t                      msg_counter{}; // Sender's message counter
-        ::bhop::types::close_reason_t reason{};      // Reason for closing the session
+        types::aes_auth_tag_t auth_tag{}; // Authentication tag
+        types::close_reason_t reason{};   // Reason for closing the session
     };
 
-    static_assert(sizeof(header_t) == bhop::HEADER_PACKET_SIZE);
-    static_assert(sizeof(handshake_t) == bhop::HANDSHAKE_PACKET_SIZE);
-    static_assert(sizeof(data_t) == bhop::DATA_PACKET_SIZE);
-    static_assert(sizeof(message_ack_t) == bhop::MESSAGE_ACK_PACKET_SIZE);
-    static_assert(sizeof(close_t) == bhop::CLOSE_PACKET_SIZE);
+    static_assert(sizeof(header_t) == constants::HEADER_PACKET_SIZE);
+    static_assert(sizeof(handshake_t) == constants::HANDSHAKE_PACKET_SIZE);
+    static_assert(sizeof(data_t) == constants::DATA_PACKET_SIZE);
+    static_assert(sizeof(message_ack_t) == constants::MESSAGE_ACK_PACKET_SIZE);
+    static_assert(sizeof(close_t) == constants::CLOSE_PACKET_SIZE);
 
     // Represents the type of a packet and how to interpret it
     enum class type_t : uint8_t {
-        DATA        = 0b00, // Packet is for regular message ciphertext chunks
-        HANDSHAKE   = 0b01, // Packet is for a handshake
-        MESSAGE_ACK = 0b10, // Packet is for a message delivery confirmation
-        CLOSE       = 0b11, // Packet is to close a sesson by a peer
+        MESSAGE_DATA       = 0b000, // Packet is for regular message ciphertext chunks
+        HANDSHAKE_INITIATE = 0b001, // Packet is for a handshake initiation
+        HANDSHAKE_RESPOND  = 0b010, // Packet is for a handshake response
+        MESSAGE_ACK        = 0b011, // Packet is for a message delivery confirmation
+        CLOSE              = 0b100, // Packet is to close a sesson by a peer
     };
 
     // Returns a pointer to the header of a given packet. Also checks the length
     // of the packet and makes sure its at least the size of the packet header.
-    [[nodiscard]] const header_t* get_header_of(std::span<const uint8_t> packet) {
+    [[nodiscard]] inline const header_t* get_header_of(std::span<const uint8_t> packet) {
         if (packet.size() < sizeof(header_t)) {
             return nullptr;
         }
@@ -74,7 +75,7 @@ namespace bhop::packet {
 #endif
     }
 
-    [[nodiscard]] header_t* get_header_of(std::span<uint8_t> packet) {
+    [[nodiscard]] inline header_t* get_header_of(std::span<uint8_t> packet) {
         if (packet.size() < sizeof(header_t)) {
             return nullptr;
         }

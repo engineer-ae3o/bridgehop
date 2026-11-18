@@ -1,27 +1,32 @@
 #pragma once
 
 
-#include "utils/bhop_constants.hpp"
-#include "utils/common.hpp"
-#include "utils/config.hpp"
+#include "utils/constants.hpp"
 
+#include <array>
 #include <cstdint>
-#include <variant>
 
 
 namespace bhop::types {
 
     // All error codes used by this library
     enum class [[nodiscard]] error_t : uint8_t {
+        // Standard error codes
         ERR_OK = 0,
         ERR_INVALID_ARG,
         ERR_INVALID_STATE,
-        ERR_SESSION_ALREADY_OPEN,
-        ERR_SESSION_FAILED_TO_OPEN,
+        ERR_INVALID_SIZE,
+        ERR_BUSY,
+        ERR_INVALID_CREDENTIALS,
+
+        // Contacts specific error codes
         ERR_CONTACT_ALREADY_EXISTS,
         ERR_CONTACT_NOT_EXIST,
         ERR_CONTACT_LIST_FULL,
-        ERR_BUSY,
+
+        // Session specific error codes
+        ERR_SESSION_PENDING,
+        ERR_SESSION_FAILED_TO_OPEN,
         ERR_SESSION_ALREADY_EXIST_WITH_PEER,
         ERR_SESSION_NOT_EXIST_WITH_PEER,
     };
@@ -35,8 +40,12 @@ namespace bhop::types {
                 return "ERR_INVALID_ARG";
             case ERR_INVALID_STATE:
                 return "ERR_INVALID_STATE";
-            case ERR_SESSION_ALREADY_OPEN:
-                return "ERR_SESSION_ALREADY_OPEN";
+            case ERR_BUSY:
+                return "ERR_BUSY";
+            case ERR_INVALID_CREDENTIALS:
+                return "ERR_INVALID_CREDENTIALS";
+            case ERR_INVALID_SIZE:
+                return "ERR_INVALID_SIZE";
             case ERR_SESSION_FAILED_TO_OPEN:
                 return "ERR_SESSION_FAILED_TO_OPEN";
             case ERR_CONTACT_ALREADY_EXISTS:
@@ -45,8 +54,8 @@ namespace bhop::types {
                 return "ERR_CONTACT_NOT_EXIST";
             case ERR_CONTACT_LIST_FULL:
                 return "ERR_CONTACT_LIST_FULL";
-            case ERR_BUSY:
-                return "ERR_BUSY";
+            case ERR_SESSION_PENDING:
+                return "ERR_SESSION_PENDING";
             case ERR_SESSION_ALREADY_EXIST_WITH_PEER:
                 return "ERR_SESSION_ALREADY_EXIST_WITH_PEER";
             case ERR_SESSION_NOT_EXIST_WITH_PEER:
@@ -69,6 +78,28 @@ namespace bhop::types {
     enum class file_t : uint8_t {
         CONFIG,   // Stores configuration data
         CONTACTS, // Stores all registered contacts and their handshake counter
+    };
+
+    // Useful aliases
+    using node_id_t   = std::array<uint8_t, constants::NODE_ID_LEN_BYTES>;
+    using packet_id_t = std::array<uint8_t, constants::PACKET_ID_LEN_BYTES>;
+
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
+    using sha256_digest_t = std::array<uint8_t, 256 / 8>;
+    using sha256_hkdf_t   = std::array<uint8_t, constants::HKDF_OUTPUT_LEN_BYTES>;
+
+    using aes_key_t      = std::array<uint8_t, constants::AES_KEY_LEN_BYTES>;
+    using aes_nonce_t    = std::array<uint8_t, constants::AES_NONCE_LEN_BYTES>;
+    using aes_auth_tag_t = std::array<uint8_t, constants::AES_AUTH_TAG_LEN_BYTES>;
+
+    using x25519_key_t   = std::array<uint8_t, constants::X25519_KEY_LEN_BYTES>;
+    using ed25519_key_t  = std::array<uint8_t, constants::Ed25519_KEY_LEN_BYTES>;
+    using ed25519_seed_t = std::array<uint8_t, constants::Ed25519_SEED_LEN_BYTES>;
+
+    // The EdDSA (R, S) signature
+    struct [[__gnu__::__packed__]] ed25519_signature_t {
+        std::array<uint8_t, constants::Ed25519_SIGNATURE_HALF_LEN_BYTES> R{};
+        std::array<uint8_t, constants::Ed25519_SIGNATURE_HALF_LEN_BYTES> S{};
     };
 
 } // namespace bhop::types

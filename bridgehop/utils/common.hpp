@@ -1,6 +1,7 @@
 #pragma once
 
 
+#include <bit>
 #include <span>
 #include <array>
 #include <cstdint>
@@ -15,7 +16,7 @@ namespace bhop::utils {
         return (static_cast<decltype(bottom)>(top) + (bottom - 1)) / bottom;
     }
 
-    template<typename T, size_t N>
+    template<typename T, std::size_t N>
     constexpr uint32_t count_set_bits(const std::array<T, N>& array) {
         uint32_t total = 0;
         for (const T& unit : array) {
@@ -24,10 +25,10 @@ namespace bhop::utils {
         return total;
     }
 
-    template<typename T, size_t N>
+    template<typename T, std::size_t N>
     constexpr std::optional<uint32_t> get_index_of_first_0_bit(const std::array<T, N>& array) {
-        constexpr size_t bits_per_element = sizeof(T) * 8;
-        for (size_t i = 0; i < N; i++) {
+        constexpr std::size_t bits_per_element = sizeof(T) * 8;
+        for (std::size_t i = 0; i < N; i++) {
             T inverted = static_cast<T>(~array[i]);
             if (inverted != 0) {
                 return (bits_per_element * i) + static_cast<uint32_t>(std::countr_zero(inverted));
@@ -42,7 +43,7 @@ namespace bhop::utils {
     }
 
     template<typename T>
-    constexpr std::span<const uint8_t> get_const_byte_span(T& object) {
+    constexpr std::span<const uint8_t> get_byte_span(const T& object) {
         return std::span<const uint8_t>{reinterpret_cast<const uint8_t*>(&object), sizeof(object)};
     }
 
