@@ -35,8 +35,8 @@ namespace bhop::active {
             ESTABLISHED,
         };
 
-        void init(const config_t<transport_t, filesystem_t, timers_t, mutex_t>* config,
-                  node_timer_t<timers_t, transport_t, true>*                    node_timer) {
+        void init(config_t<transport_t, filesystem_t, timers_t, mutex_t>* config,
+                  node_timer_t<mutex_t, timers_t, transport_t, true>*     node_timer) {
             m_config     = config;
             m_node_timer = node_timer;
         }
@@ -114,8 +114,8 @@ namespace bhop::active {
     private:
         // A pointer to the config struct of the active node.
         // Prevents us from copying secrets of the node.
-        const config_t<transport_t, filesystem_t, timers_t, mutex_t>* m_config     = nullptr;
-        node_timer_t<timers_t, transport_t, true>*                    m_node_timer = nullptr;
+        config_t<transport_t, filesystem_t, timers_t, mutex_t>* m_config     = nullptr;
+        node_timer_t<mutex_t, timers_t, transport_t, true>*     m_node_timer = nullptr;
 
         struct direction_data_t {
             // Session key and IV data for transfers/reception

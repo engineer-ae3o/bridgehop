@@ -5,18 +5,18 @@
 
 #include <array>
 #include <cstdint>
-#include <variant>
 
 
 namespace bhop::types {
 
     // All error codes used by this library
     enum class [[nodiscard]] error_t : uint8_t {
+        // Standard error codes
         ERR_OK = 0,
         ERR_INVALID_ARG,
         ERR_INVALID_STATE,
-        ERR_BUSY,
         ERR_INVALID_SIZE,
+        ERR_BUSY,
         ERR_INVALID_CREDENTIALS,
 
         // Contacts specific error codes
@@ -26,7 +26,6 @@ namespace bhop::types {
 
         // Session specific error codes
         ERR_SESSION_PENDING,
-        ERR_SESSION_ALREADY_OPEN,
         ERR_SESSION_FAILED_TO_OPEN,
         ERR_SESSION_ALREADY_EXIST_WITH_PEER,
         ERR_SESSION_NOT_EXIST_WITH_PEER,
@@ -47,8 +46,6 @@ namespace bhop::types {
                 return "ERR_INVALID_CREDENTIALS";
             case ERR_INVALID_SIZE:
                 return "ERR_INVALID_SIZE";
-            case ERR_SESSION_ALREADY_OPEN:
-                return "ERR_SESSION_ALREADY_OPEN";
             case ERR_SESSION_FAILED_TO_OPEN:
                 return "ERR_SESSION_FAILED_TO_OPEN";
             case ERR_CONTACT_ALREADY_EXISTS:

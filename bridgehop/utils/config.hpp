@@ -11,7 +11,8 @@ namespace bhop::config {
 
 
     // This file contains configurable constants used by this implementation of BridgeHop.
-    // Read the spec before modifying any of these.
+    // These are the default values. They can be tuned to fit the needs of an application.
+    // Read the spec before modifying any of these values.
 
 
     // Maximum hops per packet and dedupe cache parameters
@@ -45,10 +46,10 @@ namespace bhop::config {
     constexpr inline uint32_t REASSEMBLY_TIMEOUT_MS   = 45 * 1000;
     constexpr inline uint32_t MESSAGE_ACK_TIMEOUT_MS  = 120 * 1000;
 
-    // Maximum number of pending packets a relay can have and active pending timer callbacks per node
-    // A session uses about 5 pending timer callbacks, and a the number a relay can have can vary
-    constexpr inline uint32_t MAX_PENDING_PACKETS_TO_RELAY = 10;
-    constexpr inline uint32_t NUM_OF_PENDING_TIMERS        = (MAX_ACTIVE_SESSIONS * 5) + MAX_PENDING_PACKETS_TO_RELAY;
+    // Maximum number of pending packets a relay can have (directly affects how many timer handles will be needed)
+    // And note that a relay (passive nodes and active nodes when a received packet is not addressed to it) is only
+    // as good as the number of packets it can store and relay.
+    constexpr inline uint32_t MAX_PENDING_PACKETS_TO_RELAY = 20;
 
     // Handshake rate limit: the minimum time that has to pass before another peer can send a handshake
     constexpr inline uint32_t MINIMUM_INTERVAL_PER_HANDSHAKE_ATTEMPT_MS = 5 * 1000;
@@ -68,10 +69,10 @@ namespace bhop::config {
     static_assert(PROPAGATION_DELAY_MAX_MS > PROPAGATION_DELAY_MIN_MS);
     static_assert(MESSAGE_ACK_PACKET_COPIES_DELAY_MAX_MS > MESSAGE_ACK_PACKET_COPIES_DELAY_MIN_MS);
 
-    static_assert(MAX_PACKET_SIZE > constants::HANDSHAKE_FULL_PACKET_SIZE);
-    static_assert(MAX_PACKET_SIZE > constants::DATA_PACKET_METADATA_SIZE);
-    static_assert(MAX_PACKET_SIZE > constants::MESSAGE_ACK_FULL_PACKET_SIZE);
-    static_assert(MAX_PACKET_SIZE > constants::CLOSE_FULL_PACKET_SIZE);
+    static_assert(MAX_PACKET_SIZE >= constants::HANDSHAKE_FULL_PACKET_SIZE);
+    static_assert(MAX_PACKET_SIZE >= constants::DATA_PACKET_METADATA_SIZE);
+    static_assert(MAX_PACKET_SIZE >= constants::MESSAGE_ACK_FULL_PACKET_SIZE);
+    static_assert(MAX_PACKET_SIZE >= constants::CLOSE_FULL_PACKET_SIZE);
 
 
 } // namespace bhop::config

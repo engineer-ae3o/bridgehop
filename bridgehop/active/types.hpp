@@ -76,7 +76,8 @@ namespace bhop::active {
              platform::mutex      mutex_t>
     struct config_t {
         bool is_first_boot{};
-        void (*event_sink)(event_t, event_data_t){};
+        void (*event_sink)(void*, event_t, event_data_t){};
+        void*        arg{};
         transport_t  transport{};
         filesystem_t filesystem{};
         timers_t     timer{};

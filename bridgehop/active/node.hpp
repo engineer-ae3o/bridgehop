@@ -167,13 +167,13 @@ namespace bhop::active {
             // Construct the new contact and write back to the file with the index as the file offset
             const contact_slot_t contact = {.node_id = node_id, .handshake_counter = 0};
             m_config.filesystem.write(types::file_t::CONTACTS,
-                                      utils::get_const_byte_span(contact),
+                                      utils::get_byte_span(contact),
                                       CONTACTS_FILE_SLOTS_OFFSET +
                                           static_cast<uint32_t>(index.value() * sizeof(contact)));
 
             // Mark slot as used and write back header to the file
             m_contacts_header[index.value() / 8] |= static_cast<uint8_t>(1UL << (index.value() % 8));
-            m_config.filesystem.write(types::file_t::CONTACTS, utils::get_const_byte_span(m_contacts_header), 0);
+            m_config.filesystem.write(types::file_t::CONTACTS, utils::get_byte_span(m_contacts_header), 0);
 
             return types::error_t::ERR_OK;
         }
@@ -238,7 +238,8 @@ namespace bhop::active {
         dedupe::cache_t<system_t, config::DEDUPE_CACHE_SIZE> m_cache{};
 
         // Handles all timers and callback registration
-        node_timer_t<timers_t, transport_t, true> m_node_timer{m_config.timer, m_config.transport};
+        node_timer_t<mutex_t, timers_t, transport_t, true> m_node_timer{
+            m_config.mutex, m_config.timer, m_config.transport};
 
         // The details of the config file. Read once at boot
         config_file_t m_device_identity{};
@@ -314,8 +315,8 @@ namespace bhop::active {
             // We now have our complete device identity. Write back to the files
             // The config file is written last so that in the event of power loss mid write, on the next boot,
             // the credentials check will fail and the application would be notified and redo the first boor check.
-            m_config.filesystem.write(types::file_t::CONTACTS, utils::get_const_byte_span(m_contacts_header), 0);
-            m_config.filesystem.write(types::file_t::CONFIG, utils::get_const_byte_span(m_device_identity), 0);
+            m_config.filesystem.write(types::file_t::CONTACTS, utils::get_byte_span(m_contacts_header), 0);
+            m_config.filesystem.write(types::file_t::CONFIG, utils::get_byte_span(m_device_identity), 0);
         }
 
         types::error_t load_then_check_credentials() {

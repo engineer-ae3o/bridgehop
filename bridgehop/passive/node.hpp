@@ -92,7 +92,8 @@ namespace bhop::passive {
         dedupe::cache_t<system_t, config::DEDUPE_CACHE_SIZE> m_cache{};
 
         // Handles all timers and callback registration
-        node_timer_t<timers_t, transport_t, false> m_node_timer{m_config.timer, m_config.transport};
+        node_timer_t<mutex_t, timers_t, transport_t, true> m_node_timer{
+            m_config.mutex, m_config.timer, m_config.transport};
 
         class scoped_lock_t {
         public:

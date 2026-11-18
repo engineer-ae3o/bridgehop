@@ -20,7 +20,7 @@
 namespace bhop::platform {
 
     // The protocol spec enforces a byte order of little endian
-    // This library only supports little endian systems, which is most microcontrollers
+    // This library only supports little endian systems
     static_assert(std::endian::native == std::endian::little);
 
     template<class T>
@@ -45,11 +45,14 @@ namespace bhop::platform {
                              uint32_t timeout_ms) {
         typename T::timer_handle_t;
         // init initializes necessary state used by the timer object and deinit tears them down
-        // deinit should also cancel all pending timers
+        // deinit should also cancel all pending timers if there are any left. The timers should
+        // be created as oneshot timers. The library will re-register them when needed.
         { type.init() };
         { type.deinit() };
         // Register a callback to be called after a timeout. Returns the ID of the created timer.
         // The timer for the callback should be started immediately.
+        // The number of timers an application should provide for use of the library is
+        // equal to MAX_ACTIVE_SESSIONS + MAX_PENDING_PACKETS_TO_RELAY (utils/config.hpp)
         { type.register_callback(callback, ctx, timeout_ms) } -> std::same_as<typename T::timer_handle_t>;
         // Cancels and deletes an already created callback with its ID
         { type.cancel_callback(timer) };
@@ -71,6 +74,11 @@ namespace bhop::platform {
     template<class T>
     concept mutex = requires(T& type) {
         // init initializes necessary state used by the mutex object and deinit tears them down
+        // NOTE: The mutex object should be created as a recursive mutex type if the application
+        // calls back into the library from any of the above functions (the event sink included)
+        // This is because the library holds the mutex whenever it calls any of these functions
+        // as some of them touch its internal state, and would deadlock if any of the library's
+        // APIs are called from said functions, as plain mutexes are not re-entrant safe.
         { type.init() };
         { type.deinit() };
         // Should block indefinitely till the mutex is released

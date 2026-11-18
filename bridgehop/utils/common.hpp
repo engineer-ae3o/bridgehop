@@ -43,7 +43,7 @@ namespace bhop::utils {
     }
 
     template<typename T>
-    constexpr std::span<const uint8_t> get_const_byte_span(T& object) {
+    constexpr std::span<const uint8_t> get_byte_span(const T& object) {
         return std::span<const uint8_t>{reinterpret_cast<const uint8_t*>(&object), sizeof(object)};
     }
 

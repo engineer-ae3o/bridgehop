@@ -114,14 +114,15 @@ namespace bhop::utils {
     }
 
     template<platform::rng       rng,
+             platform::mutex     mutex_t,
              platform::timer     timers_t,
              platform::transport transport_t,
              bool                is_active_node,
              platform::system    system,
              std::size_t         N>
-    inline void relay_packet(std::span<uint8_t>                                   packet,
-                             node_timer_t<timers_t, transport_t, is_active_node>& node_timer,
-                             dedupe::cache_t<system, N>&                          cache) {
+    inline void relay_packet(std::span<uint8_t>                                            packet,
+                             node_timer_t<mutex_t, timers_t, transport_t, is_active_node>& node_timer,
+                             dedupe::cache_t<system, N>&                                   cache) {
         auto* header = packet::get_header_of(packet);
         if (header == nullptr) {
             // Invalid header. Drop
