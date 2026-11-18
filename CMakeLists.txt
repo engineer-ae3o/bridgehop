@@ -1,11 +1,11 @@
 cmake_minimum_required(VERSION 4.0)
 
-project(BridgeHop)
-enable_language(CXX)
-
-if(NOT CMAKE_TOOLCHAIN_FILE)
+if(NOT CMAKE_TOOLCHAIN_FILE AND NOT DEFINED ENV{CMAKE_TOOLCHAIN_FILE})
     set(CMAKE_TOOLCHAIN_FILE ${CMAKE_SOURCE_DIR}/host_gcc.cmake)
 endif()
+
+project(BridgeHop)
+enable_language(CXX)
 
 find_program(CCACHE ccache)
 if (CCACHE)
@@ -18,22 +18,115 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
 endif()
 
-# Build flags for the different build modes
+set(BRIDGEHOP_SANITIZER "" CACHE STRING
+    "Sanitizer to enable (empty, address, undefined, thread)")
+set_property(CACHE BRIDGEHOP_SANITIZER PROPERTY STRINGS "" address undefined thread)
+
+# Build flags for the different build configurations
 set(CMAKE_C_FLAGS_DEBUG "-O0 -g3 -ggdb -DDEBUG")
 set(CMAKE_C_FLAGS_RELEASE "-O3 -flto -DNDEBUG")
 
 set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
 set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE}")
 
-# Build flags
-set(CMAKE_C_FLAGS "-Wall -Wduplicated-branches -Wstrict-aliasing=2 -Wduplicated-cond -Werror \
-                   -Wlogical-op -Wextra -Wshadow -Wno-conversion -Wwrite-strings -Wformat=2 \
-                   -fstrict-overflow -fstrict-aliasing -Wdouble-promotion -fstack-usage \
-                   -Wnull-dereference -Wcast-align -Wunused-variable -Wunused-parameter")
+# Warnings
+function(bh_flags langs ids)
+    string(REPLACE ";" "," ids_csv "${ids}")
+    foreach(lang IN LISTS langs)
+        foreach(flag IN LISTS ARGN)
+            add_compile_options(
+                "$<$<AND:$<COMPILE_LANGUAGE:${lang}>,$<${lang}_COMPILER_ID:${ids_csv}>>:${flag}>")
+        endforeach()
+    endforeach()
+endfunction()
 
-set(CMAKE_CXX_FLAGS "${CMAKE_C_FLAGS} -fno-exceptions -fno-rtti")
+# Common to GCC and Clang
+add_compile_options(
+    -Werror -Wall -Wextra -Wpedantic
+    -Wshadow
+    -Wformat=2
+    -Wwrite-strings
+    -Wno-conversion
+    -Wdouble-promotion
+    -Wnull-dereference
+    -Wcast-align
+    -Wcast-qual
+    -Wpointer-arith
+    -Wundef
+    -Wvla
+    -Wimplicit-fallthrough
+    -Wunused-variable
+    -Wunused-parameter
+    -fstrict-overflow
+    -fstrict-aliasing
+)
 
-# Build the project executable
+# Common to GCC and Clang, C++ only
+bh_flags(CXX "GNU;Clang"
+    -fno-exceptions
+    -fno-rtti
+    -Wold-style-cast
+    -Wnon-virtual-dtor
+    -Woverloaded-virtual
+    -Wzero-as-null-pointer-constant
+    -Wextra-semi
+    -Wsuggest-override
+)
+
+# GCC only
+bh_flags("C;CXX" "GNU"
+    -Wduplicated-branches
+    -Wduplicated-cond
+    -Wlogical-op
+    -Wstrict-aliasing=2
+    -Wcast-align=strict
+    -Wmissing-declarations
+    -Wredundant-decls
+    -Wformat-overflow=2
+    -Wformat-truncation=2
+    -Wtrampolines
+    -fstack-usage
+)
+bh_flags(CXX "GNU"
+    -Wuseless-cast
+)
+
+# Clang only
+bh_flags("C;CXX" "Clang"
+    -Wthread-safety
+    -Wunreachable-code
+)
+bh_flags(C "Clang"
+    -Wmissing-prototypes
+)
+
+# Sanitizers
+if(NOT BRIDGEHOP_SANITIZER STREQUAL "")
+    if(NOT BRIDGEHOP_SANITIZER MATCHES "^(address|undefined|thread)$")
+        message(FATAL_ERROR "BRIDGEHOP_SANITIZER must be empty, address, undefined or thread (got '${BRIDGEHOP_SANITIZER}')")
+    endif()
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        message(FATAL_ERROR "Sanitizers require GCC or Clang (got ${CMAKE_CXX_COMPILER_ID})")
+    endif()
+
+    set(BH_SAN_FLAGS -fsanitize=${BRIDGEHOP_SANITIZER} -fno-omit-frame-pointer)
+
+    if(BRIDGEHOP_SANITIZER STREQUAL "undefined")
+        # Fail the process on the first report; vptr needs RTTI, which is off.
+        list(APPEND BH_SAN_FLAGS -fno-sanitize-recover=undefined -fno-sanitize=vptr)
+    elseif(BRIDGEHOP_SANITIZER STREQUAL "address")
+        list(APPEND BH_SAN_FLAGS -fno-optimize-sibling-calls)
+    elseif(BRIDGEHOP_SANITIZER STREQUAL "thread" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        # GCC 11+ warns on atomic_thread_fence under TSan; don't let -Werror kill the build.
+        list(APPEND BH_SAN_FLAGS -Wno-error=tsan)
+    endif()
+
+    add_compile_options(${BH_SAN_FLAGS})
+    add_link_options(-fsanitize=${BRIDGEHOP_SANITIZER})
+    message(STATUS "Sanitizer enabled: ${BRIDGEHOP_SANITIZER}")
+endif()
+
+# Build project executable
 set(LIB_ELF_NAME bridgehop.elf)
 add_executable(${LIB_ELF_NAME} main.cpp)
 
@@ -86,5 +179,5 @@ add_custom_target(format
     COMMENT "Formatting version controlled files...."
 )
 else()
-message(WARNING "clang-format not found. Formatting will not be availabe for this target.")
+message(WARNING "clang-format not found. Formatting will not be available for this target.")
 endif()

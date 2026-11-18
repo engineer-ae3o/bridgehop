@@ -6,6 +6,7 @@ set(CMAKE_OBJCOPY      objcopy)
 set(CMAKE_OBJDUMP      objdump)
 set(CMAKE_SIZE         size)
 set(CMAKE_GDB          gdb)
+set(CXX_COMPILER_ID    GNU)
 
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)

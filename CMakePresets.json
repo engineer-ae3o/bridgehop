@@ -53,6 +53,36 @@
                 "CMAKE_BUILD_TYPE": "Release",
                 "BUILD_TESTS": "OFF"
             }
+        },
+        {
+            "name": "asan",
+            "displayName": "Debug + ASan (with tests)",
+            "description": "Debug build with the test suite and AddressSanitizer",
+            "inherits": "tests-debug",
+            "binaryDir": "${sourceDir}/build/asan",
+            "cacheVariables": {
+                "BRIDGEHOP_SANITIZER": "address"
+            }
+        },
+        {
+            "name": "ubsan",
+            "displayName": "Debug + UBSan (with tests)",
+            "description": "Debug build with the test suite and UndefinedBehaviorSanitizer",
+            "inherits": "tests-debug",
+            "binaryDir": "${sourceDir}/build/ubsan",
+            "cacheVariables": {
+                "BRIDGEHOP_SANITIZER": "undefined"
+            }
+        },
+        {
+            "name": "tsan",
+            "displayName": "Debug + TSan (with tests)",
+            "description": "Debug build with the test suite and ThreadSanitizer",
+            "inherits": "tests-debug",
+            "binaryDir": "${sourceDir}/build/tsan",
+            "cacheVariables": {
+                "BRIDGEHOP_SANITIZER": "thread"
+            }
         }
     ],
     "buildPresets": [
@@ -71,6 +101,18 @@
         {
             "name": "release",
             "configurePreset": "release"
+        },
+        {
+            "name": "asan",
+            "configurePreset": "asan"
+        },
+        {
+            "name": "ubsan",
+            "configurePreset": "ubsan"
+        },
+        {
+            "name": "tsan",
+            "configurePreset": "tsan"
         }
     ]
 }
