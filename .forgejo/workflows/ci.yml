@@ -21,6 +21,9 @@ jobs:
       - name: Tests (release)
         if: always()
         run: bash scripts/tests-release.sh
+      - name: Sanitizers
+        if: always()
+        run: bash scripts/sanitizers.sh
       - name: Check formatting
         if: always()
         run: |
