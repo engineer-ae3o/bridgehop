@@ -136,17 +136,23 @@ set_target_properties(${LIB_ELF_NAME} PROPERTIES
     CXX_EXTENSIONS ON
 )
 
-# Process other CMake components
+# Process and link the BridgeHop library
 add_subdirectory(bridgehop/)
-add_subdirectory(host/simulator/)
+target_link_libraries(${LIB_ELF_NAME} PUBLIC bridgehop)
 
+# Process and link the BridgeHop simulator
+if(RUN_SIMULATOR)
+add_subdirectory(host/simulator/)
+target_compile_definitions(${LIB_ELF_NAME} PUBLIC RUN_SIMULATOR)
+target_link_libraries(${LIB_ELF_NAME} PUBLIC simulator)
+endif()
+
+# Process and link the BridgeHop test suite
 if(BUILD_TESTS)
 add_subdirectory(host/test/)
 target_compile_definitions(${LIB_ELF_NAME} PUBLIC BUILD_TESTS)
+target_link_libraries(${LIB_ELF_NAME} PUBLIC tests)
 endif()
-
-# Link other components
-target_link_libraries(${LIB_ELF_NAME} PUBLIC bridgehop)
 
 # Targets for static analysis and formatting
 find_program(CPPCHECK cppcheck)
