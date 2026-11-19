@@ -3,9 +3,12 @@ cmake_minimum_required(VERSION 4.0)
 set(SRCS
     src/cache.cpp
     src/fakes.cpp
+    src/common.cpp
     src/runner.cpp
+    src/cache_drop.cpp
     src/active_node.cpp
     src/passive_node.cpp
+    src/layout_constants.cpp
 )
 
 set(INC
