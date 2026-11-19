@@ -22,6 +22,7 @@
 #include "utils/common.hpp"
 #include "active/node.hpp"
 #include "utils/types.hpp"
+#include "utils/relay.hpp"
 
 #include <map>
 #include <bit>
