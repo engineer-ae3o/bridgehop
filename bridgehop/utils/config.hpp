@@ -51,6 +51,10 @@ namespace bhop::config {
     // as good as the number of packets it can store and relay.
     constexpr inline uint32_t MAX_PENDING_PACKETS_TO_RELAY = 20;
 
+    // Represents the number of timers the application should reserve for the different node builds
+    constexpr inline uint32_t MAX_TIMERS_FOR_ACTIVE_NODES  = MAX_ACTIVE_SESSIONS + MAX_PENDING_PACKETS_TO_RELAY;
+    constexpr inline uint32_t MAX_TIMERS_FOR_PASSIVE_NODES = MAX_PENDING_PACKETS_TO_RELAY;
+
     // Handshake rate limit: the minimum time that has to pass before another peer can send a handshake
     constexpr inline uint32_t MINIMUM_INTERVAL_PER_HANDSHAKE_ATTEMPT_MS = 5 * 1000;
 

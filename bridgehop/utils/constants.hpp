@@ -16,7 +16,7 @@ namespace bhop::constants {
 
     // Protocol version
     constexpr inline uint32_t         BRIDGEHOP_VERSION     = 1;
-    constexpr inline std::string_view BRIDGEHOP_VERSION_STR = "v0.5.0";
+    constexpr inline std::string_view BRIDGEHOP_VERSION_STR = "v0.6.0";
 
     // The constant used by BridgeHop for message acknowledgements
     constexpr inline uint8_t BRIDGEHOP_CONSTANT = 0xA5;
