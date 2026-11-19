@@ -17,19 +17,19 @@ namespace {
     constexpr std::size_t MAX_PENDING = bhop::config::MAX_PENDING_PACKETS_TO_RELAY;
 
     struct rig_t {
-        env_t          environment;
-        passive_node_t node;
+        fake::env_t          environment;
+        fake::passive_node_t node;
 
         // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
-        [[nodiscard]] world_t& node_world() const {
-            return world(0);
+        [[nodiscard]] fake::world_t& node_world() const {
+            return fake::world(0);
         }
 
         rig_t() {
-            REQUIRE(node.init(make_passive_cfg(0)) == types::error_t::ERR_OK);
+            REQUIRE(node.init(fake::make_passive_cfg(0)) == bhop::types::error_t::ERR_OK);
         }
 
-        void receive(vec_bytes_t pkt) const {
+        void receive(fake::vec_bytes_t pkt) const {
             node_world().inject(std::move(pkt));
         }
 
@@ -42,9 +42,9 @@ namespace {
         }
     };
 
-    build_opts_t unique_opts(uint8_t sender_fill, uint8_t hop_count = 10) {
-        build_opts_t opts;
-        opts.sender = id_of(sender_fill);
+    fake::build_opts_t unique_opts(uint8_t sender_fill, uint8_t hop_count = 10) {
+        fake::build_opts_t opts;
+        opts.sender = fake::id_of(sender_fill);
         opts.hop    = hop_count;
         return opts;
     }
@@ -64,51 +64,51 @@ namespace {
 } // namespace
 
 TEST_CASE("passive: init, double init, deinit lifecycle") {
-    [[maybe_unused]] const env_t environment;
-    passive_node_t               node;
-    CHECK(node.deinit() == types::error_t::ERR_INVALID_STATE);
-    CHECK(node.init(make_passive_cfg(0)) == types::error_t::ERR_OK);
-    CHECK(node.init(make_passive_cfg(0)) == types::error_t::ERR_INVALID_STATE);
-    CHECK(node.deinit() == types::error_t::ERR_OK);
-    CHECK(node.deinit() == types::error_t::ERR_INVALID_STATE);
-    CHECK(node.init(make_passive_cfg(0)) == types::error_t::ERR_OK); // can be brought back up
+    [[maybe_unused]] const fake::env_t environment;
+    fake::passive_node_t               node;
+    CHECK(node.deinit() == bhop::types::error_t::ERR_INVALID_STATE);
+    CHECK(node.init(fake::make_passive_cfg(0)) == bhop::types::error_t::ERR_OK);
+    CHECK(node.init(fake::make_passive_cfg(0)) == bhop::types::error_t::ERR_INVALID_STATE);
+    CHECK(node.deinit() == bhop::types::error_t::ERR_OK);
+    CHECK(node.deinit() == bhop::types::error_t::ERR_INVALID_STATE);
+    CHECK(node.init(fake::make_passive_cfg(0)) == bhop::types::error_t::ERR_OK); // can be brought back up
 }
 
 TEST_CASE("passive: init and deinit bring each platform piece up and down exactly once") {
-    [[maybe_unused]] const env_t environment;
+    [[maybe_unused]] const fake::env_t environment;
     {
-        passive_node_t node;
-        REQUIRE(node.init(make_passive_cfg(0)) == types::error_t::ERR_OK);
-        const world_t& node_world = world(0);
+        fake::passive_node_t node;
+        REQUIRE(node.init(fake::make_passive_cfg(0)) == bhop::types::error_t::ERR_OK);
+        const fake::world_t& node_world = fake::world(0);
         CHECK(node_world.transport_inits == 1);
         CHECK(node_world.timer_inits == 1);
         CHECK(node_world.mutex_inits == 1);
         CHECK(node_world.rx_cb != nullptr);
-        REQUIRE(node.deinit() == types::error_t::ERR_OK);
+        REQUIRE(node.deinit() == bhop::types::error_t::ERR_OK);
         CHECK(node_world.transport_deinits == 1);
         CHECK(node_world.timer_deinits == 1);
         CHECK(node_world.mutex_deinits == 1);
         CHECK(node_world.rx_cb == nullptr);
     }
-    CHECK(world(0).transport_deinits == 1); // destructor must not tear down twice
+    CHECK(fake::world(0).transport_deinits == 1); // destructor must not tear down twice
 }
 
 TEST_CASE("passive: destruction while initialized tears everything down") {
-    [[maybe_unused]] const env_t environment;
+    [[maybe_unused]] const fake::env_t environment;
     {
-        passive_node_t node;
-        REQUIRE(node.init(make_passive_cfg(0)) == types::error_t::ERR_OK);
+        fake::passive_node_t node;
+        REQUIRE(node.init(fake::make_passive_cfg(0)) == bhop::types::error_t::ERR_OK);
     }
-    CHECK(world(0).transport_deinits == 1);
-    CHECK(world(0).mutex_deinits == 1);
-    CHECK(world(0).rx_cb == nullptr);
+    CHECK(fake::world(0).transport_deinits == 1);
+    CHECK(fake::world(0).mutex_deinits == 1);
+    CHECK(fake::world(0).rx_cb == nullptr);
 }
 
 TEST_CASE("passive: debug counter is unavailable until init and after deinit, and starts at 0") {
-    [[maybe_unused]] const env_t environment;
-    passive_node_t               node;
+    [[maybe_unused]] const fake::env_t environment;
+    fake::passive_node_t               node;
     CHECK(node.get_debug_counter() == std::nullopt);
-    REQUIRE(node.init(make_passive_cfg(0)) == types::error_t::ERR_OK);
+    REQUIRE(node.init(fake::make_passive_cfg(0)) == bhop::types::error_t::ERR_OK);
     CHECK(node.get_debug_counter() == 0U);
     std::ignore = node.deinit();
     CHECK(node.get_debug_counter() == std::nullopt);
@@ -138,9 +138,9 @@ TEST_CASE("passive spec 6.7: the relay delay is within 0 to 250 ms") {
 
 TEST_CASE("passive spec 6.7: scripted extremes of the random source give 0 ms and 250 ms") {
     rig_t rig;
-    rng_t::push_u32(0);
+    fake::rng_t::push_u32(0);
     rig.receive(data_packet(20, unique_opts(1)));
-    rng_t::push_u32(0xFFFFFFFF);
+    fake::rng_t::push_u32(0xFFFFFFFF);
     rig.receive(data_packet(20, unique_opts(2)));
     REQUIRE(rig.node_world().requested_timeouts.size() == 2U);
     CHECK(rig.node_world().requested_timeouts[0] == 0U);
@@ -150,8 +150,8 @@ TEST_CASE("passive spec 6.7: scripted extremes of the random source give 0 ms an
 TEST_CASE("passive spec 2: relays whatever the target is, it has no identity") {
     rig_t rig;
     for (const uint8_t target_fill : {uint8_t{0x00}, uint8_t{0x01}, uint8_t{0x7F}, uint8_t{0xFF}}) {
-        build_opts_t opts = unique_opts(target_fill);
-        opts.target       = id_of(target_fill);
+        fake::build_opts_t opts = unique_opts(target_fill);
+        opts.target             = fake::id_of(target_fill);
         rig.receive(data_packet(20, opts));
     }
     rig.flush();
@@ -196,11 +196,11 @@ TEST_CASE("passive spec 6: a packet is relayed again after its cache entry lifet
     const auto pkt = data_packet(30, unique_opts(1));
     rig.receive(pkt);
     rig.flush();
-    system_t::now += 119'000U;
+    fake::system_t::now += 119'000U;
     rig.receive(pkt);
     rig.flush();
     CHECK(rig.node_world().sent.size() == 1U);
-    system_t::now += 2'000U;
+    fake::system_t::now += 2'000U;
     rig.receive(pkt);
     rig.flush();
     CHECK(rig.node_world().sent.size() == 2U);
@@ -228,13 +228,13 @@ TEST_CASE("passive spec 5.1: hop counts up to the maximum are relayed, above it 
     CHECK(rig.debug_count() == 2U);
     rig.flush();
     REQUIRE(rig.node_world().sent.size() == 1U);
-    CHECK(hop_of(rig.node_world().sent[0]) == 9);
+    CHECK(fake::hop_of(rig.node_world().sent[0]) == 9);
 }
 
 TEST_CASE("passive spec 5.1: reserved bits of byte 0 are carried through a relay") {
-    rig_t        rig;
-    build_opts_t opts  = unique_opts(1, 5);
-    opts.reserved_bits = 0xA;
+    rig_t              rig;
+    fake::build_opts_t opts = unique_opts(1, 5);
+    opts.reserved_bits      = 0xA;
     rig.receive(data_packet(30, opts));
     rig.flush();
     REQUIRE(rig.node_world().sent.size() == 1U);
@@ -242,9 +242,9 @@ TEST_CASE("passive spec 5.1: reserved bits of byte 0 are carried through a relay
 }
 
 TEST_CASE("passive spec 5.1: a non zero reserved byte at offset 10 is ignored and relayed untouched") {
-    rig_t        rig;
-    build_opts_t opts  = unique_opts(1);
-    opts.reserved_byte = 0x77;
+    rig_t              rig;
+    fake::build_opts_t opts = unique_opts(1);
+    opts.reserved_byte      = 0x77;
     rig.receive(data_packet(30, opts));
     rig.flush();
     REQUIRE(rig.node_world().sent.size() == 1U);
@@ -254,36 +254,38 @@ TEST_CASE("passive spec 5.1: a non zero reserved byte at offset 10 is ignored an
 TEST_CASE("passive spec 11: each kind of bad packet is dropped silently, counted, and never relayed") {
     rig_t      rig;
     uint32_t   expected_drops = 0;
-    const auto expect_dropped = [&rig, &expected_drops](vec_bytes_t pkt) {
+    const auto expect_dropped = [&rig, &expected_drops](fake::vec_bytes_t pkt) {
         rig.receive(std::move(pkt));
         CHECK(rig.debug_count() == ++expected_drops);
     };
 
-    expect_dropped(vec_bytes_t(10, uint8_t{1})); // shorter than a header
+    expect_dropped(fake::vec_bytes_t(10, uint8_t{1})); // shorter than a header
     {
-        build_opts_t opts = unique_opts(1); // unknown version
-        opts.version      = 2;
+        fake::build_opts_t opts = unique_opts(1); // unknown version
+        opts.version            = 2;
         expect_dropped(data_packet(30, opts));
     }
     {
-        build_opts_t opts = unique_opts(2);
-        opts.version      = 0;
+        fake::build_opts_t opts = unique_opts(2);
+        opts.version            = 0;
         expect_dropped(data_packet(30, opts));
     }
-    expect_dropped(build_packet(5, payload_of_size(40), unique_opts(3))); // unassigned type
-    expect_dropped(build_packet(15, payload_of_size(40), unique_opts(4)));
+    expect_dropped(build_packet(5, fake::payload_of_size(40), unique_opts(3))); // unassigned type
+    expect_dropped(build_packet(15, fake::payload_of_size(40), unique_opts(4)));
     expect_dropped(data_packet(30, unique_opts(5, 11))); // hop count above the max
     {
-        build_opts_t opts = unique_opts(6); // wrong packet ID
-        opts.valid_id     = false;
+        fake::build_opts_t opts = unique_opts(6); // wrong packet ID
+        opts.valid_id           = false;
         expect_dropped(data_packet(30, opts));
     }
     expect_dropped(data_packet(0, unique_opts(7))); // empty data packet
+    expect_dropped(build_packet(fake::type_byte(fake::type_t::HANDSHAKE_INITIATE),
+                                fake::payload_of_size(100),
+                                unique_opts(8))); // wrong handshake length
     expect_dropped(build_packet(
-        type_byte(type_t::HANDSHAKE_INITIATE), payload_of_size(100), unique_opts(8))); // wrong handshake length
-    expect_dropped(
-        build_packet(type_byte(type_t::MESSAGE_ACK), payload_of_size(30), unique_opts(9)));       // wrong ack length
-    expect_dropped(build_packet(type_byte(type_t::CLOSE), payload_of_size(30), unique_opts(10))); // wrong close length
+        fake::type_byte(fake::type_t::MESSAGE_ACK), fake::payload_of_size(30), unique_opts(9))); // wrong ack length
+    expect_dropped(build_packet(
+        fake::type_byte(fake::type_t::CLOSE), fake::payload_of_size(30), unique_opts(10))); // wrong close length
 
     CHECK(rig.node_world().pending() == 0U);
     rig.flush();
@@ -291,9 +293,9 @@ TEST_CASE("passive spec 11: each kind of bad packet is dropped silently, counted
 }
 
 TEST_CASE("passive spec 6: bad packets are not cached, so they cannot block a good packet claiming the same ID") {
-    rig_t       rig;
-    const auto  real   = data_packet(40, unique_opts(1));
-    vec_bytes_t forged = data_packet(40, unique_opts(2));
+    rig_t             rig;
+    const auto        real   = data_packet(40, unique_opts(1));
+    fake::vec_bytes_t forged = data_packet(40, unique_opts(2));
     std::ranges::copy(real | std::views::drop(1) | std::views::take(8), forged.begin() + 1);
     rig.receive(forged);
     CHECK(rig.debug_count() == 1U);
@@ -321,7 +323,8 @@ TEST_CASE("passive spec 10: a packet larger than the MTU is never relayed") {
 
 TEST_CASE("passive spec 10: a packet of exactly the MTU is relayed intact") {
     rig_t      rig;
-    const auto pkt = data_packet(bhop::config::MAX_PACKET_SIZE - consts::DATA_PACKET_METADATA_SIZE, unique_opts(1));
+    const auto pkt =
+        data_packet(bhop::config::MAX_PACKET_SIZE - fake::consts::DATA_PACKET_METADATA_SIZE, unique_opts(1));
     REQUIRE(pkt.size() == bhop::config::MAX_PACKET_SIZE);
     rig.receive(pkt);
     rig.flush();
@@ -357,7 +360,7 @@ TEST_CASE("passive: all of the node's mutex takes are matched by gives") {
     rig_t rig;
     rig.receive(data_packet(30, unique_opts(1)));
     rig.receive(data_packet(30, unique_opts(1)));
-    rig.receive(vec_bytes_t(5, uint8_t{0}));
+    rig.receive(fake::vec_bytes_t(5, uint8_t{0}));
     rig.flush();
     std::ignore = rig.node.get_debug_counter();
     CHECK(rig.node_world().depth == 0);
@@ -391,37 +394,37 @@ TEST_CASE("passive: a relay timer firing inside register_callback does not leak 
 }
 
 TEST_CASE("passive: deinit cancels pending relays, forgets the cache and stops listening") {
-    [[maybe_unused]] const env_t environment;
-    passive_node_t               node;
-    REQUIRE(node.init(make_passive_cfg(0)) == types::error_t::ERR_OK);
+    [[maybe_unused]] const fake::env_t environment;
+    fake::passive_node_t               node;
+    REQUIRE(node.init(fake::make_passive_cfg(0)) == bhop::types::error_t::ERR_OK);
     const auto pkt = data_packet(30, unique_opts(1));
-    world(0).inject(pkt);
-    REQUIRE(world(0).pending() == 1U);
-    REQUIRE(node.deinit() == types::error_t::ERR_OK);
-    CHECK(world(0).pending() == 0U);
-    world(0).inject(pkt); // radio callback is gone
-    CHECK(world(0).sent.empty());
+    fake::world(0).inject(pkt);
+    REQUIRE(fake::world(0).pending() == 1U);
+    REQUIRE(node.deinit() == bhop::types::error_t::ERR_OK);
+    CHECK(fake::world(0).pending() == 0U);
+    fake::world(0).inject(pkt); // radio callback is gone
+    CHECK(fake::world(0).sent.empty());
 
     // after a re-init the old cache must be gone and the same packet is new again
-    REQUIRE(node.init(make_passive_cfg(0)) == types::error_t::ERR_OK);
-    world(0).inject(pkt);
-    world(0).fire_all();
-    CHECK(world(0).sent.size() == 1U);
+    REQUIRE(node.init(fake::make_passive_cfg(0)) == bhop::types::error_t::ERR_OK);
+    fake::world(0).inject(pkt);
+    fake::world(0).fire_all();
+    CHECK(fake::world(0).sent.size() == 1U);
     CHECK(node.get_debug_counter() == 0U);
 }
 
 TEST_CASE("passive: wipes its cache storage on deinit") {
-    [[maybe_unused]] const env_t environment;
-    passive_node_t               node;
-    REQUIRE(node.init(make_passive_cfg(0)) == types::error_t::ERR_OK);
-    const auto wipes_before = system_t::wipe_calls;
+    [[maybe_unused]] const fake::env_t environment;
+    fake::passive_node_t               node;
+    REQUIRE(node.init(fake::make_passive_cfg(0)) == bhop::types::error_t::ERR_OK);
+    const auto wipes_before = fake::system_t::wipe_calls;
     std::ignore             = node.deinit();
-    CHECK(system_t::wipe_calls > wipes_before);
+    CHECK(fake::system_t::wipe_calls > wipes_before);
 }
 
 TEST_CASE("passive: a node never transmits on its own") {
     rig_t rig;
-    system_t::now += 10U * 3600U * 1000U;
+    fake::system_t::now += 10U * 3600U * 1000U;
     rig.flush();
     CHECK(rig.node_world().sent.empty());
 }

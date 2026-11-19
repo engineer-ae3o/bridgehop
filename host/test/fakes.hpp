@@ -19,6 +19,7 @@
 #include "utils/config.hpp"
 #include "active/types.hpp"
 #include "passive/node.hpp"
+#include "utils/common.hpp"
 #include "active/node.hpp"
 #include "utils/types.hpp"
 
