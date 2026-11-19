@@ -2,7 +2,7 @@
 
 #define DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS
 #include "doctest.h"
-#include "test/fakes.hpp"
+#include "test/platform.hpp"
 
 #include <memory>
 #include <ranges>

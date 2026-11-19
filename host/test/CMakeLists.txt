@@ -4,9 +4,9 @@ set(SRCS
     src/mesh.cpp
     src/relay.cpp
     src/cache.cpp
-    src/fakes.cpp
     src/common.cpp
     src/runner.cpp
+    src/platform.cpp
     src/node_timer.cpp
     src/cache_drop.cpp
     src/active_node.cpp
