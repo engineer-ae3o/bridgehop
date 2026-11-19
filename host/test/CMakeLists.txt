@@ -6,6 +6,7 @@ set(SRCS
     src/fakes.cpp
     src/common.cpp
     src/runner.cpp
+    src/node_timer.cpp
     src/cache_drop.cpp
     src/active_node.cpp
     src/passive_node.cpp
