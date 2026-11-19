@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 4.0)
 
 set(SRCS
+    src/mesh.cpp
     src/cache.cpp
     src/fakes.cpp
     src/common.cpp
