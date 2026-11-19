@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <algorithm>
 
+
 namespace {
 
     struct rig_t {
@@ -36,7 +37,7 @@ namespace {
         uint32_t last_handle = 0;
     };
 
-    void count_fire(void* ctx, uint32_t handle) {
+    [[maybe_unused]] void count_fire(void* ctx, uint32_t handle) {
         auto* counter = static_cast<fire_counter_t*>(ctx);
         counter->calls++;
         counter->last_handle = handle;
@@ -167,9 +168,9 @@ TEST_CASE("timer: cancel_all cancels every pending relay exactly once and frees 
 
 TEST_CASE("timer: the destructor cancels everything still pending") {
     [[maybe_unused]] const fake::env_t environment;
-    const fake::timer_t                timer{0};
-    const fake::transport_t            transport{0};
-    const fake::mutex_t                mutex{0};
+    fake::timer_t                      timer{0};
+    fake::transport_t                  transport{0};
+    fake::mutex_t                      mutex{0};
     {
         fake::active_node_timer_t node_timer(mutex, timer, transport);
         CHECK(node_timer.relay_pending_packet(filled_packet(1), 100));
@@ -189,8 +190,7 @@ TEST_CASE("timer: a backend that fires the callback before register_callback ret
     CHECK(rig_t::node_world().sent.size() == MAX_PENDING * 3);
 }
 
-// ---- session timers ----
-
+// Session timers
 TEST_CASE("timer: starting a session timer registers it with the timeout and context, and it fires the callback") {
     rig_t          rig;
     fire_counter_t counter;
@@ -231,6 +231,7 @@ TEST_CASE("timer: every session index up to MAX_ACTIVE_SESSIONS - 1 has a slot, 
     rig_t                       rig;
     std::vector<fire_counter_t> counters(fake::cfg::MAX_ACTIVE_SESSIONS);
     for (const auto idx : std::views::iota(0U, fake::cfg::MAX_ACTIVE_SESSIONS)) {
+        (void)idx;
         CHECK_NOTHROW(
             rig.node_timer.start_session_timer(static_cast<uint8_t>(idx), count_fire, &counters[idx], 50 + idx));
     }
@@ -244,6 +245,7 @@ TEST_CASE("timer: every session index up to MAX_ACTIVE_SESSIONS - 1 has a slot, 
 TEST_CASE("timer: ending a session timer cancels it, and a second end does nothing more") {
     rig_t          rig;
     fire_counter_t counter;
+    (void)counter;
     CHECK_NOTHROW(rig.node_timer.start_session_timer(0, count_fire, &counter, 100));
     rig.node_timer.end_session_timer(0);
     CHECK(rig_t::node_world().pending() == 0U);
@@ -262,6 +264,7 @@ TEST_CASE("timer: ending a session timer that was never started is harmless") {
 TEST_CASE("timer: cancel_all after ending a session timer does not cancel the stale handle again") {
     rig_t          rig;
     fire_counter_t counter;
+    (void)counter;
     CHECK_NOTHROW(rig.node_timer.start_session_timer(0, count_fire, &counter, 100));
     rig.node_timer.end_session_timer(0);
     rig.node_timer.cancel_all();
@@ -285,6 +288,7 @@ TEST_CASE("timer: cancel_all cancels live session timers") {
 TEST_CASE("timer: a session timer that already fired is not cancelled again by a later restart") {
     rig_t          rig;
     fire_counter_t counter;
+    (void)counter;
     CHECK_NOTHROW(rig.node_timer.start_session_timer(0, count_fire, &counter, 100));
     rig_t::node_world().fire_all(); // one shot timer is consumed by the backend
     CHECK_NOTHROW(rig.node_timer.start_session_timer(0, count_fire, &counter, 100));
