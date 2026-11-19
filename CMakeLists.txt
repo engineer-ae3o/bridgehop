@@ -127,10 +127,10 @@ if(NOT BRIDGEHOP_SANITIZER STREQUAL "")
 endif()
 
 # Build project executable
-set(LIB_ELF_NAME bridgehop.elf)
-add_executable(${LIB_ELF_NAME} main.cpp)
+set(BUILD_ELF_NAME bridgehop.elf)
+add_executable(${BUILD_ELF_NAME} main.cpp)
 
-set_target_properties(${LIB_ELF_NAME} PROPERTIES
+set_target_properties(${BUILD_ELF_NAME} PROPERTIES
     CXX_STANDARD 23
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS ON
@@ -138,20 +138,20 @@ set_target_properties(${LIB_ELF_NAME} PROPERTIES
 
 # Process and link the BridgeHop library
 add_subdirectory(bridgehop/)
-target_link_libraries(${LIB_ELF_NAME} PUBLIC bridgehop)
+target_link_libraries(${BUILD_ELF_NAME} PUBLIC bridgehop)
 
 # Process and link the BridgeHop simulator
 if(RUN_SIMULATOR)
 add_subdirectory(host/simulator/)
-target_compile_definitions(${LIB_ELF_NAME} PUBLIC RUN_SIMULATOR)
-target_link_libraries(${LIB_ELF_NAME} PUBLIC simulator)
+target_compile_definitions(${BUILD_ELF_NAME} PUBLIC RUN_SIMULATOR)
+target_link_libraries(${BUILD_ELF_NAME} PUBLIC simulator)
 endif()
 
 # Process and link the BridgeHop test suite
 if(BUILD_TESTS)
 add_subdirectory(host/test/)
-target_compile_definitions(${LIB_ELF_NAME} PUBLIC BUILD_TESTS)
-target_link_libraries(${LIB_ELF_NAME} PUBLIC tests)
+target_compile_definitions(${BUILD_ELF_NAME} PUBLIC BUILD_TESTS)
+target_link_libraries(${BUILD_ELF_NAME} PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,tests>")
 endif()
 
 # Targets for static analysis and formatting
@@ -163,13 +163,20 @@ add_custom_target(cppcheck
     COMMAND mkdir -p ${CMAKE_BINARY_DIR}/.cppcheck
     COMMAND ${CPPCHECK}
         --enable=all
+        -j$$(nproc)
         --inline-suppr
         --cppcheck-build-dir=${CMAKE_BINARY_DIR}/.cppcheck
         --suppressions-list=${CMAKE_SOURCE_DIR}/cppcheck_suppressions.txt
         --error-exitcode=1
         --check-level=exhaustive
-        -D__GNUC__
         --project=${CMAKE_BINARY_DIR}/compile_commands.json
+        --file-filter=${CMAKE_SOURCE_DIR}/*.cpp
+        --file-filter=${CMAKE_SOURCE_DIR}/bridgehop/active/**
+        --file-filter=${CMAKE_SOURCE_DIR}/bridgehop/passive/**
+        --file-filter=${CMAKE_SOURCE_DIR}/bridgehop/utils/**
+        --file-filter=${CMAKE_SOURCE_DIR}/host/test/src/**
+        --file-filter=${CMAKE_SOURCE_DIR}/host/simulator/src/**
+        --output-file=${CMAKE_BINARY_DIR}/cppcheck_report.txt
         --output-file=${CMAKE_BINARY_DIR}/cppcheck_report.txt
         --checkers-report=${CMAKE_BINARY_DIR}/cppcheck_checks.txt
     COMMENT "Running static analysis..."

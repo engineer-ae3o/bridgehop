@@ -1,6 +1,5 @@
 // Sanity checks for the test harness itself. If these fail, nothing else can be trusted.
 
-#define DOCTEST_CONFIG_IMPLEMENT
 #include "doctest.h"
 #include "test/fakes.hpp"
 
@@ -28,9 +27,9 @@ namespace {
     }
 
     // Array of any fixed-size byte type with every element set to `value`
-    template<typename Array>
-    Array filled(uint8_t value) {
-        Array result{};
+    template<typename array_t>
+    array_t filled(uint8_t value) {
+        array_t result{};
         std::ranges::fill(result, value);
         return result;
     }
