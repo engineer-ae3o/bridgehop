@@ -12,8 +12,6 @@
 #include <algorithm>
 
 
-using namespace fake;
-
 namespace {
 
     constexpr std::size_t MAX_PENDING = bhop::config::MAX_PENDING_PACKETS_TO_RELAY;

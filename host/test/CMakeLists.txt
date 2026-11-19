@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 4.0)
 
 set(SRCS
+    src/cache.cpp
     src/fakes.cpp
     src/runner.cpp
     src/active_node.cpp
