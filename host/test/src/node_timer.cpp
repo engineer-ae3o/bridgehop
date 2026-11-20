@@ -1,7 +1,7 @@
 // utils/timer.hpp: pending relay storage and per session timer slots
 
 #define DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS
-#include "doctest.h"
+#include "doctest.hpp"
 #include "test/platform.hpp"
 
 #include <set>
@@ -168,10 +168,10 @@ TEST_CASE("timer: cancel_all cancels every pending relay exactly once and frees 
 
 TEST_CASE("timer: the destructor cancels everything still pending") {
     [[maybe_unused]] const fake::env_t environment;
-    fake::timer_t                      timer{0};
-    fake::transport_t                  transport{0};
-    fake::mutex_t                      mutex{0};
     {
+        fake::mutex_t             mutex{0};
+        fake::timer_t             timer{0};
+        fake::transport_t         transport{0};
         fake::active_node_timer_t node_timer(mutex, timer, transport);
         CHECK(node_timer.relay_pending_packet(filled_packet(1), 100));
         CHECK(node_timer.relay_pending_packet(filled_packet(2), 100));

@@ -7,3 +7,4 @@ useStlAlgorithm
 knownEmptyContainer
 unmatchedSuppression
 knownConditionTrueFalse
+*:host/test/doctest/doctest.hpp

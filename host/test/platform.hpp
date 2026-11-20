@@ -756,7 +756,7 @@ namespace fake {
 
     // Event sink for active nodes
     struct event_rec_t {
-        bhop::active::event_t      event;
+        bhop::active::event_t      event{};
         bhop::active::event_data_t data;
         vec_bytes_t                message; // copy of the payload for MESSAGE_RECEIVED
     };

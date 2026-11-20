@@ -1,7 +1,7 @@
 // Sanity checks for the test harness itself. If these fail, nothing else can be trusted.
 
 #define DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS
-#include "doctest.h"
+#include "doctest.hpp"
 #include "test/platform.hpp"
 
 #include <span>

@@ -1,7 +1,7 @@
 // utils/common.hpp: arithmetic and bit helpers
 
 #define DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS
-#include "doctest.h"
+#include "doctest.hpp"
 #include "test/platform.hpp"
 
 #include <array>

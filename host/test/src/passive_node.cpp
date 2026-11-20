@@ -1,7 +1,7 @@
 // Passive node (spec section 2): relays only. Driven entirely through the public API and the fake radio.
 
 #define DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS
-#include "doctest.h"
+#include "doctest.hpp"
 #include "test/platform.hpp"
 
 #include <set>

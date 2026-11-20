@@ -1,7 +1,7 @@
 // Spec section 6: duplicate cache (entry lifetime, eviction of the oldest entry, 32 and 64 bit ticks)
 
 #define DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS
-#include "doctest.h"
+#include "doctest.hpp"
 #include "test/platform.hpp"
 
 #include <memory>

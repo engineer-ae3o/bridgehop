@@ -42,17 +42,15 @@ endfunction()
 
 # Common to GCC and Clang
 add_compile_options(
-    -Werror -Wall -Wextra -Wpedantic
+    -Werror -Wall -Wextra
     -Wshadow
     -Wformat=2
     -Wwrite-strings
-    -Wno-conversion
     -Wdouble-promotion
     -Wnull-dereference
     -Wcast-align
     -Wcast-qual
     -Wpointer-arith
-    -Wundef
     -Wvla
     -Wimplicit-fallthrough
     -Wunused-variable

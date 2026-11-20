@@ -1,7 +1,7 @@
 // Spec section 6 steps 1-4 and 5.1 rules: which packets are dropped, which are cached
 
 #define DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS
-#include "doctest.h"
+#include "doctest.hpp"
 #include "test/platform.hpp"
 
 #include <span>

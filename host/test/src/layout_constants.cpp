@@ -1,7 +1,7 @@
 // Protocol constants, wire layout and default configuration, straight from PROTOCOL_SPEC.md
 
 #define DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS
-#include "doctest.h"
+#include "doctest.hpp"
 #include "test/platform.hpp"
 
 #include <set>

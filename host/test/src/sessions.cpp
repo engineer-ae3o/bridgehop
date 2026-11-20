@@ -2,11 +2,9 @@
 //
 // Because most of the sessions layer is unimplemented, effectively all tests here will fail
 
-
 #if 0
 
-
-#include "doctest.h"
+#include "doctest.hpp"
 #include "test/platform.hpp"
 
 #include <set>
@@ -982,5 +980,4 @@ TEST_CASE("session spec 7.4: messages waiting for confirmation on the replaced s
     CHECK(rig_t::count_events(event_t::MESSAGE_SEND_FAILED) == 1U);
 }
 
-
-#endif // BHOP_TEST_PENDING
+#endif
