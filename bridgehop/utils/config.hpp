@@ -15,14 +15,13 @@ namespace bhop::config {
     // Read the spec before modifying any of these values.
 
 
-    // Maximum hops per packet and dedupe cache parameters
-    // NOTE: The maximum hop count is the same as the starting hop count on a given packet
-    constexpr inline uint32_t MAX_HOPS_PER_PACKET           = 10;
+    // Starting hop count per packet and dedupe cache parameters
+    constexpr inline uint32_t STARTING_HOP_COUNT            = 10;
     constexpr inline uint32_t DEDUPE_CACHE_SIZE             = 2048;
     constexpr inline uint32_t DEDUPE_CACHE_ENTRY_TIMEOUT_MS = 120 * 1000;
 
     // Maxmimum active (open) sessions at any given point and maxmimum
-    // messages that can be sent before receiving an ACK for that message
+    // messages that can be sent before receiving an ACK for any of the messages
     constexpr inline uint32_t MAX_ACTIVE_SESSIONS       = 8;
     constexpr inline uint32_t MAX_MESSAGES_SEND_ALLOWED = 8;
 
@@ -66,7 +65,7 @@ namespace bhop::config {
 
     // Do NOT modify
     static_assert(NUM_OF_MESSAGE_ACK_PACKET_COPIES > 0);
-    static_assert(MAX_HOPS_PER_PACKET <= constants::HOP_COUNT_BIT_MASK);
+    static_assert(STARTING_HOP_COUNT <= constants::HOP_COUNT_BIT_MASK);
 
     static_assert(PROPAGATION_DELAY_MAX_MS > PROPAGATION_DELAY_MIN_MS);
     static_assert(MESSAGE_ACK_PACKET_COPIES_DELAY_MAX_MS > MESSAGE_ACK_PACKET_COPIES_DELAY_MIN_MS);

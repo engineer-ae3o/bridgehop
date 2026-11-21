@@ -39,7 +39,7 @@ namespace bhop {
         // Transmits a packet after a timeout.
         // Returns true if a timer could be created for the packet. False otherwise
         [[nodiscard]] bool relay_pending_packet(std::span<const uint8_t> packet, uint32_t timeout_ms) {
-            if (packet.size() > config::MAX_PACKET_SIZE) {
+            if (packet.size() > config::TRANSPORT_MTU_BYTES) {
                 return false;
             }
             for (auto& slot : m_pending_packets) {
@@ -120,8 +120,8 @@ namespace bhop {
             // When a node receives a packet, the buffer in which the packet is stored is owned by the
             // transport layer, so when the timer finishes running, it is not guaranteed that the packet
             // is still in the origin buffer, so we have to copy and store the packet data here.
-            std::array<uint8_t, config::MAX_PACKET_SIZE> packet{};
-            std::size_t                                  packet_size{};
+            std::array<uint8_t, config::TRANSPORT_MTU_BYTES> packet{};
+            std::size_t                                      packet_size{};
         };
         std::array<pending_packet_data_t, config::MAX_PENDING_PACKETS_TO_RELAY> m_pending_packets{};
 

@@ -28,60 +28,11 @@ namespace bhop::utils {
             return true;
         }
 
-        // Extract the version and TTL and validate them
-        const uint8_t version   = (header->frame >> constants::VERSION_BIT_POS) & constants::VERSION_BIT_MASK;
-        const uint8_t hop_count = (header->hop_count >> constants::HOP_COUNT_BIT_POS) & constants::HOP_COUNT_BIT_MASK;
-        if (version != constants::BRIDGEHOP_VERSION || hop_count > config::MAX_HOPS_PER_PACKET) {
-            // Packet has an invalid/incompatible version and/or invalid hop count. Drop
-            debug_counter++;
-            return true;
-        }
-
-        // Extra safety check. Not required by the spec, but is safe to add
-        // Validate the length of the packet for the different types where we know can only have a fixed size
-        const auto type = static_cast<packet::type_t>((header->frame >> constants::PACKET_TYPE_BIT_POS) &
-                                                      constants::PACKET_TYPE_BIT_MASK);
-        switch (type) {
-            case packet::type_t::MESSAGE_DATA:
-                // Data packets are variable length and we can't fully validate that yet
-                // But we can at least check that the packet size is greater the the metadata size
-                if (packet.size() <= constants::DATA_PACKET_METADATA_SIZE) {
-                    debug_counter++;
-                    return true;
-                }
-                break;
-                // Packet data are similar for these two
-            case packet::type_t::HANDSHAKE_INITIATE:
-                [[fallthrough]];
-            case packet::type_t::HANDSHAKE_RESPOND:
-                if (packet.size() != constants::HANDSHAKE_FULL_PACKET_SIZE) {
-                    debug_counter++;
-                    return true;
-                }
-                break;
-            case packet::type_t::MESSAGE_ACK:
-                if (packet.size() != constants::MESSAGE_ACK_FULL_PACKET_SIZE) {
-                    debug_counter++;
-                    return true;
-                }
-                break;
-            case packet::type_t::CLOSE:
-                if (packet.size() != constants::CLOSE_FULL_PACKET_SIZE) {
-                    debug_counter++;
-                    return true;
-                }
-                break;
-            default:
-                // Invalid or unknown packet type
-                debug_counter++;
-                return true;
-        }
-
-        // Derive the ID of the packet for validation of said packet's ID
-        // A valid packet contains a header then payload (body) as one contiguous byte packet. A valid
-        // header contains the hop count, frame byte, sender ID prefix and target ID prefix.
-        // The payload follows immediately.
-        // This means we can move the span pointer by the size of the hop count
+        // Derive the ID of the packet for validation of said packet's ID.
+        // A packet contains a header then payload as one contiguous byte packet.
+        // A header contains the hop count byte, frame byte, sender ID prefix and
+        // target ID prefix. The payload follows immediately.
+        // This means we can move the span pointer by the size of the hop count safely.
         constexpr uint32_t size_to_skip = sizeof(uint8_t);
 
         types::sha256_digest_t digest;
@@ -140,10 +91,10 @@ namespace bhop::utils {
             config::PROPAGATION_DELAY_MIN_MS + static_cast<uint32_t>((static_cast<uint64_t>(random) * span) >> 32);
 
         // Register the retransmission callback to fire after the random delay
-        const bool ret = node_timer.relay_pending_packet(packet, timeout_ms);
-        if (!ret) {
-            // Failed to register a timer for this packet. Remove from our dedupe cache and drop
-            // Derive the packet ID first
+        if (!node_timer.relay_pending_packet(packet, timeout_ms)) {
+            // Failed to register a timer for this packet.
+            // Remove from our dedupe cache and drop.
+            // Derive its packet ID so it can be dropped.
             types::sha256_digest_t digest;
             sha256::hash(packet.subspan(sizeof(uint8_t)), digest);
 
@@ -153,7 +104,7 @@ namespace bhop::utils {
             (void)cache.remove_packet(derived_packet_id);
         }
 
-        // The protocol spec says we can cancel a pending relay if we overhear the already pending packet from another node,
+        // The protocol spec says we may cancel a pending relay if we overhear the already pending packet from another node,
         // but this won't matter in practice since the re-received packet would get dropped due to the dedupe cache.
     }
 

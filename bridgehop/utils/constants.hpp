@@ -42,8 +42,8 @@ namespace bhop::constants {
     constexpr inline uint32_t HEADER_PACKET_SIZE      = 10;
     constexpr inline uint32_t HANDSHAKE_PACKET_SIZE   = 136;
     constexpr inline uint32_t DATA_PACKET_SIZE        = 18;
-    constexpr inline uint32_t MESSAGE_ACK_PACKET_SIZE = 17;
-    constexpr inline uint32_t CLOSE_PACKET_SIZE       = 17;
+    constexpr inline uint32_t MESSAGE_ACK_PACKET_SIZE = 34;
+    constexpr inline uint32_t CLOSE_PACKET_SIZE       = 19;
     constexpr inline uint32_t MINIMUM_PACKET_SIZE     = 2;
 
     constexpr inline uint32_t HANDSHAKE_FULL_PACKET_SIZE   = HEADER_PACKET_SIZE + HANDSHAKE_PACKET_SIZE;

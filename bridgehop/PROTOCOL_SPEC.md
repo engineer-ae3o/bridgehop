@@ -102,7 +102,7 @@ Packet types:
 | 0 | data | 0x01 |
 | 1 | handshake, initiator | 0x11 |
 | 2 | handshake, responder | 0x21 |
-| 3 | delivery confirmation (ack) | 0x31 |
+| 3 | delivery confirmation (message ack) | 0x31 |
 | 4 | close | 0x41 |
 | 5 to 15 | not assigned | |
 
@@ -115,12 +115,13 @@ Rules:
 - A packet with an unknown version, or an unassigned packet type, is relayed and never processed (section 6).
 - The packet length is not in the header. The transport layer reports it.
 
-The default hop count is 10 and not the field's maximum of 15 because LoRa is a lossy transport. The chance of a packet reaching its destination is never 100%, and spread across many hops the chance of a packet surviving drops quickly, so there is no point in setting it that high.
+The default starting hop count is 10 and not the field's maximum of 15 because LoRa is a lossy transport. The chance of a packet reaching its destination is never 100%, and spread across many hops the chance of a packet surviving drops quickly, so there is no point in setting it that high.
 
 Rules that every future version MUST keep, so that deployed relays keep working:
 
 - The hop count stays in bits 3 to 0 of byte 0x00.
 - The version stays in bits 3 to 0 of byte 0x01.
+- The packet type stays in bits 7 to 4 of byte 0x01.
 - Relays only need these two things and the rule in section 6. Everything else in a packet may change.
 
 ### 5.2 Handshake payload (136 bytes, 146 in total)
@@ -139,7 +140,7 @@ The handshake counter is a number saved in flash on each device. It is global to
 
 The initiator's Ed25519 signature covers, in order:
 
-1. the type and version byte (0x11)
+1. the type (0x11) and version byte
 2. the initiator's full ID (8 bytes)
 3. the responder's full ID (8 bytes)
 4. the initiator's handshake counter
@@ -147,15 +148,15 @@ The initiator's Ed25519 signature covers, in order:
 
 The responder's Ed25519 signature covers, in order:
 
-1. the type and version byte (0x21)
-2. the responder's full ID (8 bytes)
-3. the initiator's full ID (8 bytes)
-4. the responder's handshake counter
-5. the responder's ephemeral X25519 public key
-6. the initiator's handshake counter, as received in the initiation
-7. the initiator's ephemeral X25519 public key, as received in the initiation
+1. the type (0x21) and version byte
+2. the initiator's full ID (8 bytes)
+3. the responder's full ID (8 bytes)
+4. the initiator's handshake counter, as received in the initiation
+5. the responder's handshake counter
+6. the initiator's ephemeral X25519 public key, as received in the initiation
+7. the responder's ephemeral X25519 public key
 
-Items 6 and 7 tie a responder handshake to the one initiation it answers. A responder handshake cannot be used with any other initiation, so recording it and replaying it later fails signature verification.
+Items 4 and 6 tie a responder handshake to the one initiation it answers. A responder handshake cannot be used with any other initiation, so recording it and replaying it later fails signature verification.
 
 Covering the type byte ties the signature to the role of the packet, so a captured initiator handshake cannot be replayed as a responder handshake or the other way round.
 
@@ -169,7 +170,7 @@ There is no ciphertext.
 | 0x0C | 16 | tag |
 | 0x1C | rest | ciphertext |
 
-Each data packet has 28 bytes of overhead (10 header plus 18). At 255 bytes, a message can be up to 227 bytes. The ciphertext is as long as the message. A message cannot be empty. The largest message is MTU minus 28 bytes.
+Each data packet has 28 bytes of overhead (10 header plus 18). At 255 bytes, a message can be up to 227 bytes. The ciphertext is as long as the message. A message cannot be empty. The largest message is MTU minus 28 bytes (227 bytes when MTU = 255B).
 
 The session counter is the counter value used to build the nonce (section 7.3).
 
