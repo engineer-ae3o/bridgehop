@@ -579,7 +579,7 @@ TEST_CASE("active spec 10: a relay timer firing touches node state and must run 
     CHECK(rig_t::node_world().sent_mutex_depth[0] >= 1);
 }
 
-TEST_CASE("active: a relay timer firing inside register_callback does not leak the relay slot (race)") {
+TEST_CASE("active: a relay timer firing inside create_start_timer does not leak the relay slot (race)") {
     rig_t rig;
     rig_t::node_world().sync_fire = true;
     for (const auto idx : std::views::iota(0U, fake::cfg::MAX_PENDING_PACKETS_TO_RELAY * 2)) {

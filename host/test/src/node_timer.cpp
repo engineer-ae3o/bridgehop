@@ -180,7 +180,7 @@ TEST_CASE("timer: the destructor cancels everything still pending") {
     CHECK(fake::world(0).pending() == 0U);
 }
 
-TEST_CASE("timer: a backend that fires the callback before register_callback returns must not leak the slot (race)") {
+TEST_CASE("timer: a backend that fires the callback before create_start_timer returns must not leak the slot (race)") {
     rig_t rig;
     rig_t::node_world().sync_fire = true;
     // far more packets than slots: every one must still be relayed if slots are not leaked

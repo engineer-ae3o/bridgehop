@@ -498,7 +498,7 @@ namespace fake {
         std::vector<pending_timer_t> timers;
         std::vector<uint32_t>        requested_timeouts;
         int                          cancels{}, bad_cancels{};
-        bool                         sync_fire{}; // fire the callback inside register_callback
+        bool                         sync_fire{}; // fire the callback inside create_start_timer
         // mutex
         int mutex_inits{}, mutex_deinits{}, depth{}, max_depth{}, takes{}, gives{}, unbalanced{};
         // filesystem
@@ -641,7 +641,7 @@ namespace fake {
             node_world.timers.clear();
         }
         timer_handle_t
-        register_callback(void (*callback)(void*, timer_handle_t), void* ctx, uint32_t timeout_ms) const {
+        create_start_timer(void (*callback)(void*, timer_handle_t), void* ctx, uint32_t timeout_ms) const {
             auto&                node_world = world(node_index);
             const timer_handle_t handle     = ++node_world.next_handle;
             node_world.requested_timeouts.push_back(timeout_ms);

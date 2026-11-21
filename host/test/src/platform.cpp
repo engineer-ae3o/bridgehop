@@ -244,7 +244,7 @@ TEST_CASE("fakes: mesh advances time, fires timers and floods transmissions") {
     transmit_context context{&sender_transport};
 
     const fake::timer_t sender_timer{0};
-    sender_timer.register_callback(
+    sender_timer.create_start_timer(
         [](void* ctx, uint32_t) {
             const fake::vec_bytes_t payload = {1};
             static_cast<const transmit_context*>(ctx)->sender->transmit(payload);
