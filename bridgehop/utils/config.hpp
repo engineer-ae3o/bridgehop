@@ -21,17 +21,16 @@ namespace bhop::config {
     constexpr inline uint32_t DEDUPE_CACHE_SIZE             = 2048;
     constexpr inline uint32_t DEDUPE_CACHE_ENTRY_TIMEOUT_MS = 120 * 1000;
 
-    // Maxmimum active sessions at any given point and maxmimum chunked packets allowed for a given message
-    // NOTE: A session can is only capable of one message per direction (transfer and reception)
-    constexpr inline uint32_t MAX_ACTIVE_SESSIONS    = 8;
-    constexpr inline uint32_t MAX_CHUNKS_PER_MESSAGE = 16;
+    // Maxmimum active (open) sessions at any given point and maxmimum
+    // messages that can be sent before receiving an ACK for that message
+    constexpr inline uint32_t MAX_ACTIVE_SESSIONS       = 8;
+    constexpr inline uint32_t MAX_MESSAGES_SEND_ALLOWED = 8;
 
     // To be filled by the user for the maximum size of a packet allowed by the physical layer
-    constexpr inline uint32_t MAX_PACKET_SIZE = 255;
+    constexpr inline uint32_t TRANSPORT_MTU_BYTES = 255;
 
     // The maximum message size allowed
-    constexpr inline uint32_t MAX_DATA_SIZE_PER_PACKET = MAX_PACKET_SIZE - constants::DATA_PACKET_METADATA_SIZE;
-    constexpr inline uint32_t MAX_MESSAGE_SIZE_BYTES   = MAX_CHUNKS_PER_MESSAGE * MAX_DATA_SIZE_PER_PACKET;
+    constexpr inline uint32_t MAX_MESSAGE_SIZE_BYTES = TRANSPORT_MTU_BYTES - constants::DATA_PACKET_METADATA_SIZE;
 
     // Maximum number of contacts that can be saved
     constexpr inline uint32_t MAX_CONTACTS = 500;
@@ -68,15 +67,14 @@ namespace bhop::config {
     // Do NOT modify
     static_assert(NUM_OF_MESSAGE_ACK_PACKET_COPIES > 0);
     static_assert(MAX_HOPS_PER_PACKET <= constants::HOP_COUNT_BIT_MASK);
-    static_assert(MAX_CHUNKS_PER_MESSAGE <= std::numeric_limits<uint8_t>::max());
 
     static_assert(PROPAGATION_DELAY_MAX_MS > PROPAGATION_DELAY_MIN_MS);
     static_assert(MESSAGE_ACK_PACKET_COPIES_DELAY_MAX_MS > MESSAGE_ACK_PACKET_COPIES_DELAY_MIN_MS);
 
-    static_assert(MAX_PACKET_SIZE >= constants::HANDSHAKE_FULL_PACKET_SIZE);
-    static_assert(MAX_PACKET_SIZE >= constants::DATA_PACKET_METADATA_SIZE);
-    static_assert(MAX_PACKET_SIZE >= constants::MESSAGE_ACK_FULL_PACKET_SIZE);
-    static_assert(MAX_PACKET_SIZE >= constants::CLOSE_FULL_PACKET_SIZE);
+    static_assert(TRANSPORT_MTU_BYTES >= constants::HANDSHAKE_FULL_PACKET_SIZE);
+    static_assert(TRANSPORT_MTU_BYTES >= constants::DATA_PACKET_METADATA_SIZE);
+    static_assert(TRANSPORT_MTU_BYTES >= constants::MESSAGE_ACK_FULL_PACKET_SIZE);
+    static_assert(TRANSPORT_MTU_BYTES >= constants::CLOSE_FULL_PACKET_SIZE);
 
 
 } // namespace bhop::config

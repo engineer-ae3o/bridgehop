@@ -81,8 +81,9 @@ namespace bhop::types {
     };
 
     // Useful aliases
-    using node_id_t   = std::array<uint8_t, constants::NODE_ID_LEN_BYTES>;
-    using packet_id_t = std::array<uint8_t, constants::PACKET_ID_LEN_BYTES>;
+    using node_id_t        = std::array<uint8_t, constants::NODE_ID_LEN_BYTES>;
+    using packet_id_t      = std::array<uint8_t, constants::PACKET_ID_LEN_BYTES>;
+    using node_id_prefix_t = std::array<uint8_t, constants::NODE_ID_PREFIX_LEN_BYTES>;
 
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
     using sha256_digest_t = std::array<uint8_t, 256 / 8>;

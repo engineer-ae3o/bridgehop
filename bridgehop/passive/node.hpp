@@ -1,6 +1,7 @@
 #pragma once
 
 
+#include "utils/mutex.hpp"
 #include "utils/timer.hpp"
 #include "utils/types.hpp"
 #include "utils/relay.hpp"
@@ -51,7 +52,7 @@ namespace bhop::passive {
 
             // Initialize the mutex and take it
             m_config.mutex.init();
-            scoped_lock_t lock(m_config.mutex);
+            utils::scoped_lock_t lock(m_config.mutex);
 
             // Initialize other used resources
             m_config.transport.init(on_packet_reception, this);
@@ -92,30 +93,12 @@ namespace bhop::passive {
         dedupe::cache_t<system_t, config::DEDUPE_CACHE_SIZE> m_cache{};
 
         // Handles all timers and callback registration
-        node_timer_t<mutex_t, timers_t, transport_t, true> m_node_timer{
+        node_timer_t<mutex_t, timers_t, transport_t, false> m_node_timer{
             m_config.mutex, m_config.timer, m_config.transport};
-
-        class scoped_lock_t {
-        public:
-            explicit scoped_lock_t(mutex_t& lock) : m_lock(lock) {
-                m_lock.take();
-            }
-            ~scoped_lock_t() {
-                m_lock.give();
-            }
-
-            scoped_lock_t(scoped_lock_t&&)                 = delete;
-            scoped_lock_t(const scoped_lock_t&)            = delete;
-            scoped_lock_t& operator=(scoped_lock_t&&)      = delete;
-            scoped_lock_t& operator=(const scoped_lock_t&) = delete;
-
-        private:
-            mutex_t& m_lock;
-        };
 
         void cleanup() {
             {
-                scoped_lock_t lock(m_config.mutex);
+                utils::scoped_lock_t lock(m_config.mutex);
                 m_cache.erase();
                 m_node_timer.cancel_all();
                 m_config.timer.deinit();
@@ -128,10 +111,10 @@ namespace bhop::passive {
 
         static void on_packet_reception(void* arg, std::span<uint8_t> packet) {
             auto* node = static_cast<node_t*>(arg);
-            if (!node->m_is_initialized || packet.size() > config::MAX_PACKET_SIZE) {
+            if (!node->m_is_initialized || packet.size() < constants::MINIMUM_PACKET_SIZE) {
                 return;
             }
-            scoped_lock_t lock(node->m_config.mutex);
+            utils::scoped_lock_t lock(node->m_config.mutex);
 
             // Decide whether to drop the packet immediately or further check it
             if (utils::drop_or_cache_packet<sha256_t>(packet, node->m_cache, node->m_debug_counter)) {

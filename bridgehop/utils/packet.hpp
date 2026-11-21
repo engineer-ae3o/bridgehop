@@ -15,12 +15,10 @@ namespace bhop::packet {
 
     // The packet header. Never encrypted.
     struct [[__gnu__::__packed__, __gnu__::__may_alias__]] header_t {
-        uint8_t            hop_count{}; // The 4 bit hop count and the 4 bit reserved space
-        types::packet_id_t packet_id{}; // The hash of the entire payload excluding the hop_count
-        uint8_t            frame{};     // The protocol version and packet type
-        uint8_t            reserved{};  // Reserved by the spec. Not used in v1
-        types::node_id_t   sender_id{}; // The node ID of the sender
-        types::node_id_t   target_id{}; // The node ID of the target
+        uint8_t                 hop_count{}; // The 4 bit hop count and the 4 bit reserved space
+        uint8_t                 frame{};     // The protocol version and packet type
+        types::node_id_prefix_t sender_id{}; // The truncated node ID of the sender
+        types::node_id_prefix_t target_id{}; // The truncated node ID of the target
     };
 
     // The different payload types

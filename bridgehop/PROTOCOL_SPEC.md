@@ -35,7 +35,7 @@ Delivery is best-effort. A message is a single packet, and messages are independ
 
 There is no routing table.
 
-An active node only replies to packets that target it and match its version. It does not reply to packets of a version it does not support. It still relays them (section 6). Keeping active nodes up to date is a matter for the device and its application.
+An active node only replies to packets that target it and match its version. It does not reply to packets of a version it does not support. It still relays them (section 6). Keeping active nodes up to date with the latest protocol version is a matter for the device and its application.
 
 Passive nodes cannot be updated once deployed. For that reason, the relay rules in section 6 apply to every version of the protocol and never change.
 
@@ -43,7 +43,7 @@ Passive nodes cannot be updated once deployed. For that reason, the relay rules 
 
 | Purpose | Algorithm |
 |---|---|
-| Signatures | Ed25519. Seed 32 bytes, public key 32 bytes, signature 64 bytes (R 32, S 32) |
+| Signatures | Ed25519. Seed 32 bytes, public key 32 bytes, signature 64 bytes (R 32B, S 32B) |
 | Key agreement | X25519, new key pair for every handshake |
 | Key derivation | HKDF with SHA256 |
 | Encryption and authentication | AES-128-CCM, 12 byte nonce, 16 byte tag (nonce construction is in section 7.3) |
@@ -64,13 +64,13 @@ Numbers longer than one byte are stored little-endian. This applies to the hands
 
 ### 4.1 ID prefix
 
-A packet carries only the first 4 bytes of the sender's and the target's node ID (the ID prefix). The ID is already a SHA256 hash of the public key, so its first bytes are uniformly random and need no further hashing.
+A packet carries only the first 4 bytes of the sender's and the target's node ID (the ID prefix). The ID is already a SHA256 hash of the public key, so its first bytes are uniformly random and needs no further hashing.
 
-A prefix is only a hint, because two nodes in range of each other can share a prefix. Every check and every authenticated field uses the full 8 byte IDs, never the prefixes:
+A prefix is only a hint, because two nodes in range of each other can theoretically share a prefix. Every check and every authenticated field uses the full 8 byte IDs, never the prefixes:
 
 - A node looks at a packet when the target prefix equals the first 4 bytes of its own ID. It then uses its own full 8 byte ID as the target, and, as the sender, the full 8 byte ID of each contact whose ID starts with the sender prefix (usually one).
 - If a packet was meant for B, and C shares B's prefix, both B and C look at it. C's check fails, because the signature or tag was made over B's full ID. C does not treat the packet as its own and relays it like any other packet. Only B's check passes.
-- When more than one contact or session matches a sender prefix, the node tries each of them. The signature (for handshakes) or the tag (for everything else) decides which one is right.
+- When more than one contact or session matches a sender prefix, the node tries each of them. The signature (for handshakes) or the auth tag (for everything else) decides which one is right.
 
 ## 5. Packet formats
 

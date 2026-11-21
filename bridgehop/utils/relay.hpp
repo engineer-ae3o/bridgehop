@@ -28,13 +28,6 @@ namespace bhop::utils {
             return true;
         }
 
-        // Check if we've seen this packet before
-        if (cache.is_packet_present(header->packet_id)) {
-            // Packet is in the dedupe cache (we've seen it before). Drop
-            debug_counter++;
-            return true;
-        }
-
         // Extract the version and TTL and validate them
         const uint8_t version   = (header->frame >> constants::VERSION_BIT_POS) & constants::VERSION_BIT_MASK;
         const uint8_t hop_count = (header->hop_count >> constants::HOP_COUNT_BIT_POS) & constants::HOP_COUNT_BIT_MASK;
@@ -84,36 +77,35 @@ namespace bhop::utils {
                 return true;
         }
 
-        // Rederive the ID of the packet for validation of said packet's ID
+        // Derive the ID of the packet for validation of said packet's ID
         // A valid packet contains a header then payload (body) as one contiguous byte packet. A valid
-        // header contains the hop count, packet ID, frame byte, reserved byte, sender ID and target ID.
+        // header contains the hop count, frame byte, sender ID prefix and target ID prefix.
         // The payload follows immediately.
-        // This means we can move the span pointer by the size of the hop count and packet ID safely
-        constexpr uint32_t size_to_skip = sizeof(uint8_t) + sizeof(types::packet_id_t);
+        // This means we can move the span pointer by the size of the hop count
+        constexpr uint32_t size_to_skip = sizeof(uint8_t);
 
         types::sha256_digest_t digest;
         sha256::hash(packet.subspan(size_to_skip), digest);
 
-        // The packet ID is the first 8 bytes of the SHA256 of the entire payload excluding the frame byte
-        types::packet_id_t rederived_packet_id;
-        std::memcpy(rederived_packet_id.data(), digest.data(), rederived_packet_id.size());
+        // The packet ID is the first 8 bytes of the SHA256 of the entire payload excluding the hop count byte
+        types::packet_id_t derived_packet_id;
+        std::memcpy(derived_packet_id.data(), digest.data(), derived_packet_id.size());
 
-        // The packet ID we derived must match the one in the header
-        if (header->packet_id != rederived_packet_id) {
-            // The derived packet ID and the one in the packet's header don't match. Drop
+        // Check if we've seen this packet before
+        if (cache.is_packet_present(derived_packet_id)) {
+            // Packet is in the dedupe cache (we've seen it before). Drop
             debug_counter++;
             return true;
         }
 
         // Cache the packet ID only after the above have been validated
-        // Those are validated first because they're the only parts of the packet not encrypted
-        // or authenticated cryptographically. So we can and should perform basic checks on them.
-        cache.insert_packet(header->packet_id);
+        cache.insert_packet(derived_packet_id);
 
         return false;
     }
 
-    template<platform::rng       rng,
+    template<platform::sha256    sha256,
+             platform::rng       rng,
              platform::mutex     mutex_t,
              platform::timer     timers_t,
              platform::transport transport_t,
@@ -151,7 +143,14 @@ namespace bhop::utils {
         const bool ret = node_timer.relay_pending_packet(packet, timeout_ms);
         if (!ret) {
             // Failed to register a timer for this packet. Remove from our dedupe cache and drop
-            (void)cache.remove_packet(header->packet_id);
+            // Derive the packet ID first
+            types::sha256_digest_t digest;
+            sha256::hash(packet.subspan(sizeof(uint8_t)), digest);
+
+            types::packet_id_t derived_packet_id;
+            std::memcpy(derived_packet_id.data(), digest.data(), derived_packet_id.size());
+
+            (void)cache.remove_packet(derived_packet_id);
         }
 
         // The protocol spec says we can cancel a pending relay if we overhear the already pending packet from another node,
