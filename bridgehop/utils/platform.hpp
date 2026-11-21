@@ -53,7 +53,7 @@ namespace bhop::platform {
         // The timer for the callback should be started immediately.
         // The number of timers an application should provide for use of the library is
         // equal to MAX_ACTIVE_SESSIONS + MAX_PENDING_PACKETS_TO_RELAY (utils/config.hpp)
-        { type.register_callback(callback, ctx, timeout_ms) } -> std::same_as<typename T::timer_handle_t>;
+        { type.create_start_timer(callback, ctx, timeout_ms) } -> std::same_as<typename T::timer_handle_t>;
         // Cancels and deletes an already created callback with its ID
         { type.cancel_callback(timer) };
     };

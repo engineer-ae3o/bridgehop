@@ -22,7 +22,7 @@ namespace bhop::dedupe {
         using element_t = std::pair<types::packet_id_t, tick_type_t>;
 
         constexpr void erase() {
-            m_cache.fill(element_t{});
+            system::secure_memset(utils::get_byte_span(m_cache));
         }
 
         constexpr void insert_packet(const types::packet_id_t& new_packet) {

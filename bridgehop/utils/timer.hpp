@@ -46,7 +46,7 @@ namespace bhop {
                 if (slot.timer == std::nullopt) {
                     std::memcpy(slot.packet.data(), packet.data(), packet.size());
                     slot.packet_size = packet.size();
-                    slot.timer       = m_timer.register_callback(packet_relay_callback, this, timeout_ms);
+                    slot.timer       = m_timer.create_start_timer(packet_relay_callback, this, timeout_ms);
                     return true;
                 }
             }
@@ -58,7 +58,7 @@ namespace bhop {
             requires(is_active_node)
         {
             end_session_timer(session_id);
-            m_session_timers.at(session_id) = m_timer.register_callback(callback, ctx, timeout_ms);
+            m_session_timers.at(session_id) = m_timer.create_start_timer(callback, ctx, timeout_ms);
         }
 
         // Ends any previously pending timers for the session

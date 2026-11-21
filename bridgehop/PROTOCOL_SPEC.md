@@ -15,9 +15,17 @@ This document covers:
 - delivery confirmation
 - what the library needs from the platform
 
-BridgeHop is a multi-hop mesh messaging protocol with end-to-end encryption, forward secrecy and sender authentication. Every packet is flooded: each node that hears a packet sends it on, within a hop limit.
+BridgeHop is a multi-hop mesh messaging protocol with end-to-end encryption, forward secrecy and sender authentication. Every packet is flooded: each node that hears a packet sends it on, until its hop count runs out.
 
-Delivery is best-effort. The protocol never retransmits a message on its own and does not guarantee order. When the target node receives, reassembles and verifies a whole message, it sends a confirmation back. If no confirmation arrives within the wait time, the sender reports the message as unconfirmed, closes the session, and the application decides whether to send the message again on a new session. Selective retransmission is planned for a later version.
+Delivery is best-effort. A message is a single packet, and messages are independent of each other: losing one does not affect any other message or the session. The protocol never retransmits a message on its own and does not guarantee order. When the target node receives and verifies a message, it sends a confirmation back. If no confirmation arrives within the wait time, the sender reports that message as unconfirmed to the application. The session stays open. The application decides whether to send the message again (as a new message). A message that does not fit in one packet must be split by the application.
+
+### 1.1 Terms
+
+**Application.** The project/product that makes use of the library. For example, a project with a display would use a library like lvgl, and the code written on top of lvgl is its application. Here, the application is the code that uses BridgeHop.
+
+**Device.** The physical build that runs an application that uses the BridgeHop protocol. A device is either an active node or a passive node (section 2).
+
+**Message.** The data the application gives the library to send to one peer. A message is carried by exactly one data packet.
 
 ## 2. Node roles
 
@@ -26,6 +34,10 @@ Delivery is best-effort. The protocol never retransmits a message on its own and
 **Active node.** Has an identity. It reads packets addressed to it and relays all others in the same way as a passive node.
 
 There is no routing table.
+
+An active node only replies to packets that target it and match its version. It does not reply to packets of a version it does not support. It still relays them (section 6). Keeping active nodes up to date is a matter for the device and its application.
+
+Passive nodes cannot be updated once deployed. For that reason, the relay rules in section 6 apply to every version of the protocol and never change.
 
 ## 3. Cryptography
 
@@ -37,87 +49,113 @@ There is no routing table.
 | Encryption and authentication | AES-128-CCM, 12 byte nonce, 16 byte tag (nonce construction is in section 7.3) |
 | Hashing | SHA256 |
 
-Numbers longer than one byte are stored little-endian. This applies to the handshake counter, the counters used to build nonces and any other integer field, including when they are part of signed or authenticated data. Keys, signatures, IDs, tags and hashes are byte strings and are sent in the order the algorithm produces them.
+Numbers longer than one byte are stored little-endian. This applies to the handshake counter, the session counter and any other integer field, including when they are part of signed or authenticated data. Keys, signatures, IDs, tags and hashes are byte strings and are sent in the order the algorithm produces them.
 
 ## 4. Identity
 
 - On first boot an active node creates a random 32 byte seed. The seed is the only secret that is saved.
 - The Ed25519 private scalar and public key are derived from the seed. The public key is worked out at boot and kept in memory.
-- The node ID is the first 16 bytes of SHA256(public key), in the order the hash produces them. Users give each other this ID.
+- The node ID is the first 8 bytes of SHA256(public key), in the order the hash produces them. Users give each other this ID.
 - A node MAY save its ID. If it does, it SHOULD recompute the ID at boot and compare.
-- The full public key arrives in the first handshake and is checked against the ID by hashing.
-- Contacts are mutual. An active node MUST ignore a handshake from any ID that is not in its contact list. The device sets the maximum number of contacts that can be stored by any one particular node (default 500).
+- The full public key arrives in the handshake and is checked against the ID by hashing.
+- Contacts are mutual. An active node MUST NOT process a handshake from any ID that is not in its contact list. The device sets the maximum number of contacts that can be stored by any one particular node (default 500).
 - Changing a node's ID without a full device reset is not supported.
+- On first boot, at the same time it derives its seed, public key and node ID, a node sets its own handshake counter to 1. When a node saves a new contact, it saves that contact's handshake counter as 0 (section 7.2).
+
+### 4.1 ID prefix
+
+A packet carries only the first 4 bytes of the sender's and the target's node ID (the ID prefix). The ID is already a SHA256 hash of the public key, so its first bytes are uniformly random and need no further hashing.
+
+A prefix is only a hint, because two nodes in range of each other can share a prefix. Every check and every authenticated field uses the full 8 byte IDs, never the prefixes:
+
+- A node looks at a packet when the target prefix equals the first 4 bytes of its own ID. It then uses its own full 8 byte ID as the target, and, as the sender, the full 8 byte ID of each contact whose ID starts with the sender prefix (usually one).
+- If a packet was meant for B, and C shares B's prefix, both B and C look at it. C's check fails, because the signature or tag was made over B's full ID. C does not treat the packet as its own and relays it like any other packet. Only B's check passes.
+- When more than one contact or session matches a sender prefix, the node tries each of them. The signature (for handshakes) or the tag (for everything else) decides which one is right.
 
 ## 5. Packet formats
 
-The largest packet size (MTU) is set by the transport, and every device in a network MUST agree on it beforehand (see section 10). The sizes below assume 255 bytes (LoRa, which is the main target for BridgeHop).
+The largest packet size (MTU) is set by the transport, and every device in a network MUST agree on it beforehand (see section 10), because a node cannot relay a packet larger than its own MTU. The sizes below assume 255 bytes (LoRa, which is the main target for BridgeHop).
 
-### 5.1 Header (43 bytes, always plaintext)
+### 5.1 Header (10 bytes, always plaintext)
 
 | Offset | Size | Field |
 |---|---|---|
-| 0 | 1 | hop count and reserved bits |
-| 1 | 8 | packet ID |
-| 9 | 1 | packet type and version |
-| 10 | 1 | reserved byte (authenticated) |
-| 11 | 16 | sender ID |
-| 27 | 16 | target ID |
+| 0x00 | 1 | hop count and reserved bits |
+| 0x01 | 1 | packet type and version |
+| 0x02 | 4 | sender ID prefix |
+| 0x06 | 4 | target ID prefix |
 
-Byte 0 (not authenticated):
+Byte 0x00 (not authenticated):
 
 - bits 3 to 0: hop count
 - bits 7 to 4: reserved for later versions
 
-Byte 9 (authenticated):
+Byte 0x01 (authenticated):
 
 - bits 7 to 4: packet type
 - bits 3 to 0: protocol version (this document is version 1)
 
 Packet types:
 
-| Value | Type |
-|---|---|
-| 0 | data |
-| 1 | handshake, initiator |
-| 2 | handshake, responder |
-| 3 | delivery confirmation (ack) |
-| 4 | close |
-| 5 to 15 | not assigned |
+| Value | Type | Type and version byte (v1) |
+|---|---|---|
+| 0 | data | 0x01 |
+| 1 | handshake, initiator | 0x11 |
+| 2 | handshake, responder | 0x21 |
+| 3 | delivery confirmation (ack) | 0x31 |
+| 4 | close | 0x41 |
+| 5 to 15 | not assigned | |
 
 Rules:
 
-- The hop count is 0 to 10 (configurable). A received value above this max hop count is dropped as corrupted.
-- A relay changes only the hop count bits of byte 0. It passes the reserved bits of byte 0 on unchanged.
-- A version 1 node sets the reserved bits of byte 0 to 0 and ignores their value on receipt. Because nothing covers them, they can be used freely by later versions.
-- A packet with an unknown or unsupported version, or a packet type that is not assigned, is dropped and not relayed.
-- The reserved byte at offset 10 is set to 0 by a version 1 node. A version 1 node ignores its value on receipt, but it is covered by the packet ID and by the authentication fields (5.6) exactly as received. This leaves room for later versions to use it without breaking version 1 nodes.
-- The packet ID is the first 8 bytes of SHA256 over everything in the packet from offset 9 to the end: the type and version byte, the reserved byte, the sender ID, the target ID and the payload. This is one contiguous range of a valid received packet.
-- Every node recomputes the packet ID and drops the packet if it does not match.
+- The starting hop count is a setting (0 to 15, default 10). A sender puts it in the hop count bits of every packet it creates.
+- A relay lowers the hop count by one and changes nothing else in the packet. It passes the reserved bits of byte 0x00 on unchanged.
+- There is no maximum hop count. A node does not drop or change a packet because of the hop count it received. A packet with a hop count of 0 is heard and processed normally but is not relayed.
+- A version 1 node sets the reserved bits of byte 0x00 to 0 and ignores their value on receipt. Because nothing covers them, they can be used by later versions, but only for hints to relays, never for anything that affects security.
+- A packet with an unknown version, or an unassigned packet type, is relayed and never processed (section 6).
 - The packet length is not in the header. The transport layer reports it.
 
-### 5.2 Handshake payload (136 bytes, 179 bytes in total)
+The default hop count is 10 and not the field's maximum of 15 because LoRa is a lossy transport. The chance of a packet reaching its destination is never 100%, and spread across many hops the chance of a packet surviving drops quickly, so there is no point in setting it that high.
+
+Rules that every future version MUST keep, so that deployed relays keep working:
+
+- The hop count stays in bits 3 to 0 of byte 0x00.
+- The version stays in bits 3 to 0 of byte 0x01.
+- Relays only need these two things and the rule in section 6. Everything else in a packet may change.
+
+### 5.2 Handshake payload (136 bytes, 146 in total)
 
 Used by both handshake types (initiator and responder).
 
-| Size | Field |
-|---|---|
-| 8 | handshake counter |
-| 32 | ephemeral X25519 public key |
-| 32 | signature R |
-| 32 | signature S |
-| 32 | sender's Ed25519 public key |
+| Offset | Size | Field |
+|---|---|---|
+| 0x0A | 8 | handshake counter |
+| 0x12 | 32 | ephemeral X25519 public key |
+| 0x32 | 32 | signature R |
+| 0x52 | 32 | signature S |
+| 0x72 | 32 | sender's Ed25519 public key |
 
-The handshake counter is a number saved in flash on each device. It only increases. Each node saves the highest handshake counter seen from each contact. If the handshake fails, the application decides whether to retry.
+The handshake counter is a number saved in flash on each device. It is global to the device and only increases. Each node saves the highest handshake counter seen from each contact. Section 7.2 gives the starting values and when it is saved.
 
-The sender's Ed25519 signature covers, in order:
+The initiator's Ed25519 signature covers, in order:
 
-1. the packet type and version byte
-2. the reserved byte
-3. sender ID
-4. target ID
-5. the sender's handshake counter
-6. the sender's ephemeral X25519 public key
+1. the type and version byte (0x11)
+2. the initiator's full ID (8 bytes)
+3. the responder's full ID (8 bytes)
+4. the initiator's handshake counter
+5. the initiator's ephemeral X25519 public key
+
+The responder's Ed25519 signature covers, in order:
+
+1. the type and version byte (0x21)
+2. the responder's full ID (8 bytes)
+3. the initiator's full ID (8 bytes)
+4. the responder's handshake counter
+5. the responder's ephemeral X25519 public key
+6. the initiator's handshake counter, as received in the initiation
+7. the initiator's ephemeral X25519 public key, as received in the initiation
+
+Items 6 and 7 tie a responder handshake to the one initiation it answers. A responder handshake cannot be used with any other initiation, so recording it and replaying it later fails signature verification.
 
 Covering the type byte ties the signature to the role of the packet, so a captured initiator handshake cannot be replayed as a responder handshake or the other way round.
 
@@ -125,65 +163,70 @@ There is no ciphertext.
 
 ### 5.3 Data payload (18 bytes plus ciphertext)
 
-| Size | Field |
-|---|---|
-| 16 | tag |
-| 1 | total number of chunks (1 to 255) |
-| 1 | chunk index (starts at 0) |
-| rest | ciphertext chunk |
+| Offset | Size | Field |
+|---|---|---|
+| 0x0A | 2 | session counter |
+| 0x0C | 16 | tag |
+| 0x1C | rest | ciphertext |
 
-Each data packet has 61 bytes of overhead (43 header plus 18). At 255 bytes, a chunk carries up to 194 bytes of ciphertext.
+Each data packet has 28 bytes of overhead (10 header plus 18). At 255 bytes, a message can be up to 227 bytes. The ciphertext is as long as the message. A message cannot be empty. The largest message is MTU minus 28 bytes.
 
-Chunk size is the packet size minus 61. Every chunk except the last is exactly that size. The last chunk is between 1 byte and a full chunk. A chunk goes at position `index × chunk size`. The size of the whole message is only known once the last chunk arrives, because the size of the last chunk says how much ciphertext it holds and every chunk before it is full. A message cannot be empty.
+The session counter is the counter value used to build the nonce (section 7.3).
 
-The tag, total and reserved byte are the same in every chunk of one message. The message counter used for the nonce is not sent (section 7.3).
+### 5.4 Confirmation payload (34 bytes, 44 in total)
 
-### 5.4 Confirmation payload (17 bytes, 60 bytes in total)
+| Offset | Size | Field |
+|---|---|---|
+| 0x0A | 2 | session counter |
+| 0x0C | 16 | tag |
+| 0x1C | 16 | ciphertext |
 
-| Size | Field |
-|---|---|
-| 16 | tag |
-| 1 | encrypted constant |
+The ciphertext is the 16 byte tag of the data packet being confirmed, encrypted and authenticated like any other payload. The valid tag proves the confirmation came from the peer, and the encrypted tag says which message it confirms.
 
-The constant is the single byte `0xA5`, encrypted and authenticated like any other payload.
+### 5.5 Close payload (19 bytes, 29 in total)
 
-Its value is arbitrary and carries no meaning. What a confirmation tells the receiver comes from the packet type and from the sender and target IDs in the header. The byte exists only so that the packet has a ciphertext and a tag computed with the session keys, and a valid tag is what proves the confirmation came from the peer. Any fixed byte would do the same job. A receiver whose tag check passes MAY ignore the decrypted value.
+| Offset | Size | Field |
+|---|---|---|
+| 0x0A | 2 | session counter |
+| 0x0C | 16 | tag |
+| 0x1C | 1 | ciphertext (the reason) |
 
-### 5.5 Close payload (17 bytes, 60 bytes in total)
-
-| Size | Field |
-|---|---|
-| 16 | tag |
-| 1 | reason |
-
-The reason is the only thing encrypted. It also serves as the ciphertext that the tag is computed over, so no extra byte is needed.
+The reason is the only thing encrypted. It also serves as the ciphertext that the tag is computed over, so no extra byte (to tie this close packet to the session) is needed.
 
 Reason codes:
 
 - 0 = closed by user (the application)
 - 1 = idle timeout
 - 2 = evicted for space
-- 3 = confirmation timeout
-- 4 = other/unknown/unspecified
+- 3 = other/unknown/unspecified (a receiver treats any value above 2 as 3)
 
 ### 5.6 Authenticated fields
 
-The authentication fields as associated data are, in this order (all byte-appended):
+For data, confirmation and close packets, the associated data of AES-CCM is the same, in this order (all byte-appended):
 
-- data: type and version byte, reserved byte, sender ID, target ID, total chunks
-- confirmation: type and version byte, reserved byte, sender ID, target ID, the tag of the data message being confirmed
-- close: type and version byte, reserved byte, sender ID, target ID
-- handshake: not applicable here (see 5.2)
+1. the type and version byte
+2. the sender's full ID (8 bytes)
+3. the target's full ID (8 bytes)
+4. the session counter (2 bytes)
 
-The type and version byte and the reserved byte are taken exactly as received. Byte 0 of the header (hop count and its reserved bits) is not authenticated.
+The type and version byte is taken exactly as received. Byte 0x00 of the header (hop count and its reserved bits) is not authenticated. Handshake packets use a signature instead (section 5.2).
 
-The chunk index is not part of a data packet's authentication fields. A message is encrypted once and has one tag. A wrong index puts the chunks in the wrong order, and the tag check fails.
+The full IDs are not in the packet. Each node builds them from its own ID and the ID of its peer in the session or contact record.
 
-The tag of the confirmed message is not sent in the confirmation. Both sides already have it, and putting it in the associated data ties each confirmation to exactly one message.
+### 5.7 Packet sizes (MTU 255)
+
+| Packet | Size |
+|---|---|
+| Handshake (either type) | 146 bytes (0x92) |
+| Data | 28 bytes plus 1 to 227 bytes of message |
+| Confirmation | 44 bytes (0x2C) |
+| Close | 29 bytes (0x1D) |
 
 ## 6. Relaying and duplicate suppression
 
-Every node keeps a duplicate cache of packet IDs.
+Every node keeps a duplicate cache.
+
+The duplicate hash of a packet is the first 8 bytes of SHA256(salt followed by every byte of the packet from offset 0x01 to the end). The salt is 16 random bytes that a node picks at boot. It is not saved. Because the salt differs from node to node and is secret, nobody can make a packet whose hash collides with another packet's in the cache. The hop count byte is left out, so the same packet heard with a different hop count has the same hash.
 
 | Setting | Default |
 |---|---|
@@ -192,19 +235,22 @@ Every node keeps a duplicate cache of packet IDs.
 | When full | evict the oldest entry |
 | Delay before relaying | random, 0 to 250 ms (configurable) |
 
+The packet carries no ID and no checksum of its own. Corrupted packets are dropped by the transport (section 10). A relay does not parse, check or validate a packet beyond what is listed here.
+
 When a packet arrives, every node does this, in order:
 
-1. Look the packet ID up in the cache. If it is there, drop the packet. This applies to every node, including the target.
-2. Check the version, that the packet type is assigned, and the hop count (not above the maximum (the default of 10)). Drop the packet if any is wrong.
-3. Recompute the packet ID and drop the packet if it does not match the one in the packet's header.
-4. Add the packet ID to the cache.
-5. If this is an active node, the target ID is its own ID (that is, it is the target of the packet) and it has the sender's ID saved already, process the packet. Drop if it is the target but does not have the sender's ID saved.
-6. If this is an active node and the target ID is not its own ID (that is, it is not the target of the packet) or this is a passive node, relay the packet following step 7 below.
-7. If the hop count is 0, drop the packet. Otherwise lower the hop count by one, wait a random delay within the given interval and retransmit the packet again.
+1. If the packet is shorter than 2 bytes, drop it.
+2. Work out the duplicate hash and look it up in the cache. If it is there, drop the packet. This applies to every node, including the target.
+3. Add the hash to the cache.
+4. If this is an active node, the version is the one it supports, the packet type is assigned, the packet is long enough for that type, and the target prefix equals the first 4 bytes of its own ID, process the packet (sections 7, 8 and 9). If processing accepts the packet, the packet is consumed and is not relayed.
+5. Otherwise (this is a passive node, the packet is for someone else, the version or type is not supported, or processing did not accept it), relay the packet following step 6.
+6. If the hop count is 0, drop the packet. Otherwise lower the hop count by one, wait a random delay within the given interval and retransmit the packet.
 
-Before a node transmits any packet, whether it created the packet or is relaying it, it adds the packet ID to its own cache. Without this, the node would hear its own packet come back from a neighbour, take it for a new packet and relay it again. For a packet the node created, the ID is added without looking it up first.
+Before a node transmits any packet, whether it created the packet or is relaying it, it adds the packet's hash to its own cache. Without this, the node would hear its own packet come back from a neighbour, take it for a new packet and relay it again. For a packet the node created, the hash is added without looking it up first.
 
 A node MAY cancel a pending relay if it hears the same packet from another node first.
+
+A node that cannot tell if a packet is meant for it (because the version is not its own, or because a prefix matched but the checks failed) relays it. Packets that fail their checks at the target are therefore still relayed like any other packet.
 
 ## 7. Sessions
 
@@ -212,10 +258,12 @@ An active node can have several sessions at once, one per peer. The maximum numb
 
 A session holds:
 
-- the peer's ID
+- the peer's full ID
 - a send key and send IV
 - a receive key and receive IV
-- four counters, all starting at 0 (section 7.3): send data, send ack, receive data and receive ack
+- a send counter, starting at 1 (section 7.3)
+- a receive window: the highest counter accepted, starting at 0, and a 64 bit map (section 7.3)
+- a table of messages waiting for confirmation (section 9)
 - the time of last activity
 - the session state
 
@@ -233,24 +281,31 @@ They have different meanings depending on who initiated the session.
 #### Responder:
 
 1. `NONE`: No session exists with another peer yet.
-2. `PENDING`: Another peer has sent an initiation handshake packet to us and we have replied with our responder handshake packet. We have derived the session keys. We await the first data packet from this peer.
-3. `ESTABLISHED`: The initiator has sent the first data packet to us. We are free to start sending messages to this peer.
+2. `PENDING` (AKA tentative): Another peer has sent an initiation handshake packet to us and we have replied with our responder handshake packet. We have derived the session keys. We await the first data packet from this peer. We do not send on the tentative session.
+3. `ESTABLISHED`: The initiator has sent a data packet that passed its tag check under the new keys. We are free to start sending messages to this peer.
 
 ### 7.2 Handshake steps
 
-1. Before starting a handshake, a node looks for an established session with the target. If one exists, it uses it.
-2. The initiator makes a new X25519 key pair, increases its saved handshake counter, signs, and sends a handshake packet of the initiator type. The session is pending.
-3. The responder checks the handshake (see below). If it passes, it makes its own key pair, derives the keys, increases its own handshake counter and sends a signed handshake packet of the responder type. The session is tentative.
-4. The initiator checks the response (a responder type handshake from the peer it has a pending session with, addressed to it) against its own handshake counter, derives the keys, and the session is established.
+1. A handshake is started because the application wants to send a message. Before starting one, a node looks for an established session with the target. If one exists, it uses it. Otherwise the library holds the message and sends it as soon as the session is established. If the handshake times out, the application is told that no session could be set up.
+2. The initiator makes a new X25519 key pair. It takes its handshake counter, saves the counter plus one to its filesystem, then signs and sends a handshake packet of the initiator type with the value it took. The session is pending. (A new node therefore sends 1 in its first handshake.)
+3. The responder checks the handshake (see below). If it passes, it makes its own key pair, derives the keys, takes its own handshake counter and saves the counter plus one to its filesystem, then sends a signed handshake packet of the responder type with the value it took. The session is tentative. The existing session with this peer, if any, stays in force (section 7.4).
+4. The initiator checks the response (a responder type handshake from the peer it has a pending session with, addressed to it, see below), derives the keys, and the session is established. It then sends the held message as its first data packet.
+5. The responder checks the first data packet under the new keys. When the tag passes, the session is established (section 7.4).
+
+Both handshake counters are saved to the filesystem before the handshake packet is sent, so a value is never used twice, even after a power loss.
 
 Checks on a received handshake, in order:
 
-1. The sender is in the contact list and the target ID is mine.
+1. The sender prefix matches a contact, and the target prefix matches mine. From here on, the full 8 byte IDs are used (section 4.1).
 2. The handshake counter is higher than the last one saved for that sender.
-3. SHA256(public key) starts with the sender ID.
-4. The signature is valid.
+3. The first 8 bytes of SHA256(public key) equal the sender's full ID.
+4. The signature is valid, over the fields in section 5.2. For a responder type handshake, items 6 and 7 are taken from the initiator's own pending handshake (the counter and ephemeral key it sent), not from the packet.
 
-The new handshake counter is saved to the contact's record only after all four checks pass. Failed checks drop the packet silently. A responder type handshake from a peer with whom there is no pending handshake is dropped.
+A responder type handshake is only checked if there is a pending handshake with that peer. Otherwise it is not processed (and is relayed, section 6).
+
+The new handshake counter is saved to the contact's record only after all four checks pass. Failed checks drop the packet silently and no state changes. Failing the checks does not stop the packet from being relayed.
+
+**Starting values.** A node's own handshake counter starts at 1 (section 4). The counter saved for a contact starts at 0 when the node saves the contact. The first time A handshakes with B it sends 1, B has 0 saved for A, so the handshake proceeds as normal. If every node started at 0, two nodes would each see the other's counter as not greater than 0.
 
 ### 7.3 Key derivation, nonces and counters
 
@@ -258,7 +313,7 @@ The new handshake counter is saved to the contact's record only after all four c
 
 1. Shared secret = X25519(their ephemeral public key, my ephemeral private key).
 2. HKDF extract: salt is the initiator's handshake counter followed by the responder's handshake counter, byte appended in order. Input key material is the shared secret.
-3. HKDF expand: info is the initiator ID, the responder ID, the initiator's ephemeral public key and the responder's ephemeral public key. Output length is 56 bytes.
+3. HKDF expand: info is the initiator's full ID, the responder's full ID, the initiator's ephemeral public key and the responder's ephemeral public key. Output length is 56 bytes.
 4. The 56 bytes are split into: initiator-to-responder key (16), initiator-to-responder IV (12), responder-to-initiator key (16), responder-to-initiator IV (12).
 5. The initiator-to-responder key and IV are the initiator's send key and IV and the responder's receive key and IV. The responder-to-initiator key and IV are the responder's send key and IV and the initiator's receive key and IV. Each side sends with its own direction's key and IV and receives with the other.
 6. The ephemeral private key is erased once the keys are derived.
@@ -269,38 +324,57 @@ The nonce is the 12 byte IV XOR a 12 byte value built as:
 
 | Size | Field |
 |---|---|
-| 7 | zero padding |
-| 1 | type tag |
-| 4 | counter, little-endian |
+| 10 | zero padding |
+| 2 | session counter, little-endian |
 
-The type tag values chosen are arbitrary. We just need values to associate with the different nonces to give us unique nonces per type:
+**Session counters**
 
-| Packet | Type tag | Counter used |
-|---|---|---|
-| data | 0xAB | the data counter of that direction |
-| confirmation | 0xCD | the ack counter of that direction |
-| close | 0xEF | always 0 |
+Each direction of a session has one 2 byte counter, used by every packet sealed with AES-CCM in that direction: data, confirmation and close. There are no separate counters for each type, and no other counter state.
 
-**Counters**
-
-- Each direction of a session has a data counter and an ack counter. They start at 0 when the keys are derived. The first message or confirmation sent in a direction uses 0, the next uses 1, and so on.
-- A data message uses one data counter value, however many chunks it has. A confirmation uses one ack counter value.
-- Counters are never sent. Both sides count in step, and a packet whose nonce does not match the receiver's counter fails its tag check. This is also how old and replayed packets are rejected.
-- The sender advances a counter immediately after it seals a packet with it, whether or not the packet is ever received or confirmed. The receiver advances a counter only after the tag check on the packet passes. A failed tag check changes no state.
-- The type tag is part of the nonce, so the data counter and the ack counter can hold the same value without ever making the same nonce. They count independently. A confirmation can therefore never be rejected because of the order in which it arrives relative to the chunks of a data message going the other way.
-- A close packet always uses tag value 0xEF and counter 0. At most one close packet is ever sent with a given set of session keys, because the keys are erased as soon as it is sent. The nonce is therefore never used twice with the same key. A close packet does not depend on the state of any counter, so the peer can open it even if the counters of the two sides are out of step.
+- The sender's counter starts at 1 when the keys are derived. A packet is sealed with the current value, the value is written into the packet, and the counter is then advanced by one. It is advanced whether or not the packet is ever received or confirmed. This keeps every nonce unique.
+- The three copies of a confirmation (section 9) are one sealed packet sent more than once, and use one counter value.
+- The counter is kept in memory only. A new session always has new keys, so it always starts again at 1.
 - The two directions have their own keys and IVs, so their counters do not interact.
+- The counter is sent in the packet. The receiver builds the nonce from it and keeps a receive window (below). It does not keep a counter of its own for the sender.
 - A (key, nonce) pair MUST NEVER be used twice.
-- A node MUST start a new handshake before either of its send counters reaches 4,294,967,295 (moot for most applications).
+
+**Receive window**
+
+The receiver keeps, for each session, `highest` (the highest counter accepted, starting at 0) and a 64 bit `bitmap`. Bit *i* of the bitmap is set if the counter `highest - i` has been accepted. Bit 0 stands for `highest` itself. The window covers the counters `highest - 63` to `highest`. At the start `highest` is 0 and `bitmap` is 1, so counter 0 counts as already seen. A sender never uses it.
+
+For a packet with counter `c`:
+
+1. If `c <= highest`: let `d = highest - c`. If `d >= 64` (too old) or bit `d` of the bitmap is set (already seen), drop the packet. No cryptography is done.
+2. Check the tag using the nonce built from `c`. If the tag fails, drop the packet. A failed tag changes no state.
+3. Only after the tag passes, update the window:
+   - If `c > highest`: let `s = c - highest`. If `s >= 64`, set the bitmap to 0, otherwise shift it left by `s`. Then set bit 0 and set `highest = c`.
+   - Otherwise set bit `d` of the bitmap.
+
+The window lets packets arrive out of order (flooding with random relay delays reorders packets) and lets a lost packet leave a gap without affecting any other packet. An old or replayed packet is rejected by the window or by its tag.
+
+**Rekeying**
+
+A counter value from 1 to 65535 can be used once in each direction.
+
+- The application sets a rekey threshold. When a node's send counter reaches it, the next message the application sends to that peer starts a new handshake (section 7.2). The protocol has a default of 65000.
+- When all counter values have been used, a node MUST NOT seal another packet with the session. A new handshake is the only way to continue. A counter MUST NEVER wrap.
 
 ### 7.4 Replacing a session
 
-A handshake from a contact that passes every check replaces any existing session with that contact.
+A new session replaces an existing session with the same peer only once the new session is established.
 
-1. The old session stays until the new handshake has passed all checks.
-2. The swap then happens in one step: new keys and IVs, all four counters set to 0.
-3. Half-assembled messages from that peer are discarded and the application is told.
-4. Messages waiting for confirmation on the old session are reported as failed.
+**Initiator.** When the responder handshake passes its checks, the new session is established and replaces the old one in one step.
+
+**Responder.** A handshake that passes its checks creates a tentative session. The old session stays in force and keeps working. While a tentative session exists, a packet from that peer is checked against the old session first, and if its tag fails, against the tentative session. The tentative session becomes established when the first data packet passes its tag check under the new keys. Then the swap happens in one step: new keys and IVs, counters and windows as in a new session, and the old session is erased. If another valid initiation from the same peer arrives while a session is tentative, it replaces the tentative session. If the handshake timeout ends first (section 7.7), the tentative session is dropped and the old session is unchanged.
+
+Between sending its responder handshake and the first data packet from the initiator, the responder still sends on the old session, if one exists. If the initiator has already replaced that session (a rekey), it cannot open those packets, and they are lost. The sender sees the affected messages as unconfirmed, and the application decides whether to send them again. This is acceptable in practice as the default rekey threshold value is reasonably high (65000), and two parties will almost never hit a counter this high.
+
+Because a tentative session never replaces anything until a packet authenticated under the new keys arrives, a recorded or delayed handshake cannot end a working session.
+
+In both cases, when the swap happens:
+
+1. Messages waiting for confirmation on the old session are reported as failed (unconfirmed).
+2. Copies of confirmations still to be sent on the old session are cancelled.
 
 ### 7.5 Closing a session
 
@@ -311,16 +385,16 @@ A node sends a close when:
 - the application closes the session
 - the idle timeout ends
 - the session is evicted to free a slot
-- a message goes unconfirmed (section 9)
 
-The close packet is sealed with the send key, tag 0xEF and counter 0 (section 7.3). It carries the reason, encrypted and authenticated (5.5).
+An unconfirmed message does not close a session (section 9).
 
-When a node receives a close packet, it checks the tag under the session's receive key, tag 0xEF and counter 0. If it passes:
+The close packet is sealed like any other packet, with the send key, the next send counter and the authenticated fields in section 5.6. It carries the reason, encrypted and authenticated (5.5).
+
+When a node receives a close packet, it checks the counter against the receive window and the tag under the session's receive key. If it passes:
 
 1. The session is erased.
-2. Half-assembled messages from that peer are discarded and the application is told.
-3. Messages waiting for confirmation are reported as failed.
-4. The application is told the session was closed by the peer, with the reason.
+2. Messages waiting for confirmation are reported as failed.
+3. The application is told the session was closed by the peer, with the reason.
 
 A close packet is not confirmed and is not repeated. A close packet that fails its checks is dropped silently. If a close packet is lost, the peer keeps its half of the session until the idle timeout, but the sender can no longer use it. Any handshake between the two replaces it.
 
@@ -328,7 +402,7 @@ When the session table is full and a new session is needed, the session idle the
 
 ### 7.6 Simultaneous handshakes
 
-If a node has a pending handshake to X and a handshake of the initiator type arrives from X, it is a competing initiation. The node with the lower ID stays the initiator, comparing the two IDs as unsigned byte strings starting from the first byte. If my ID is lower, I ignore theirs. If my ID is higher, I drop my pending handshake and answer theirs.
+If a node has a pending handshake to X and a handshake of the initiator type arrives from X, it is a competing initiation. The node with the lower ID stays the initiator, comparing the two full 8 byte IDs as unsigned byte strings starting from the first byte. If my ID is lower, I ignore theirs. If my ID is higher, I drop my pending handshake and answer theirs.
 
 A handshake of the responder type from X is the response to my pending handshake and is handled by step 4 of section 7.2.
 
@@ -338,103 +412,98 @@ A handshake of the responder type from X is the response to my pending handshake
 |---|---|---|
 | Handshake timeout | 60 seconds | A pending or tentative session that has not completed is dropped. The initiator reports the failure. |
 | Session idle timeout | 1 hour | No valid data, confirmation or close in either direction. The session is closed. |
-| Reassembly timeout | 45 seconds (30 to 60 allowed) | Starts when the first chunk arrives. An incomplete message is discarded and the application is told. |
 | Confirmation wait | 120 seconds | See section 9. |
 
 Handshake processing is rate-limited per sender and in total.
 
 ## 8. Sending and receiving data
 
-A session carries traffic in both directions. A node MUST be able to send and receive on the same session at the same time, with one message pending in each direction. The protocol does not care whether the radio underneath can transmit and receive at once.
+A session carries traffic in both directions. A node MUST be able to send and receive on the same session at the same time. The protocol does not care whether the radio underneath can transmit and receive at once.
 
-Only one message per direction can be pending (sent but neither confirmed nor failed) on a session at any time. A node MUST NOT start a second message to a peer until the first has been confirmed or has failed, and refuses to send it. The counters (section 7.3) rely on this.
+A node can have several messages to one peer waiting for confirmation at the same time (section 9). The number is a setting chosen by the application, per session. A node keeps a table of messages sent and not yet confirmed or failed.
 
 **Sending.**
 
-1. Make sure there is no message already waiting for confirmation from this peer, and that the message is not empty and not larger than the maximum size.
-2. Encrypt the whole message once with AES-CCM, using the send key, the nonce from the data type tag and the send data counter, and the data authentication fields.
-3. Advance the send data counter.
-4. Split the ciphertext into chunks.
-5. Send each chunk as its own packet with the same tag and total, and its own index.
+1. Make sure there is an established session with the peer, that the message is not empty and not larger than MTU minus 28 bytes, and that the table of messages waiting for confirmation is not full. If the table is full, the node refuses to send the message and tells the application.
+2. Encrypt the whole message with AES-CCM, using the send key, the nonce built from the send counter, and the authenticated fields (section 5.6).
+3. Write the counter into the packet and advance the send counter.
+4. Give the message a local identifier (it is never sent) and add it, with the packet's tag, to the table of messages waiting for confirmation. Send the packet as one packet.
+5. After the packet has been transmitted, start the confirmation timer (section 9).
 
-The largest message is the number of chunks allowed times the chunk size. Default is 16 chunks (3,104 bytes at 255 bytes per packet).
-
-All devices in a network must use the same packet size (section 10), because the receiver finds the place of a chunk from the chunk size.
+The application splits a message that is too long. Messages are independent, so the pieces are separate messages as far as the protocol is concerned.
 
 **Receiving.**
 
-1. Find the session by sender ID.
-2. Collect chunks of the message in progress from that peer, by index. Check total, index and size against 5.3. Only one message per peer is assembled at a time.
-3. Every chunk of a message carries the same tag, total and reserved byte. If chunks of the message in progress disagree on any of these, or two different chunks arrive for the same index, there is no way to tell which is genuine. The message is discarded and nothing else changes.
-4. When every chunk is present, join them, decrypt with the receive key and the nonce from the data type tag and the receive data counter, and check the tag.
-5. After the tag passes: advance the receive data counter, refresh the session timer, give the message to the application and send a confirmation.
+1. Find the session by the sender prefix (section 4.1). If more than one session matches, try each.
+2. Check the counter against the receive window, then the tag (section 7.3). If the session is tentative, section 7.4 says which session is tried first.
+3. If both pass: update the window, refresh the session timer, give the message to the application and send a confirmation.
 
-A failed tag changes no state, and the buffer is freed.
-
-When the reassembly timeout ends with chunks missing, the buffer is freed and the application is told the message was incomplete. The number of messages assembled at once is limited per peer (one) and in total.
+A failed check changes no state.
 
 ## 9. Delivery confirmation
 
-A confirmation tells the sender that the target node received every chunk, put them together, decrypted the message and the tag was valid.
+A confirmation tells the sender that the target node received the message, decrypted it and the tag was valid.
 
 **Receiver.**
 
-1. After step 5 of section 8 succeeds, send a confirmation to the sender.
-2. The confirmation is sealed once, with the send key, the nonce from the ack type tag and the send ack counter, and the confirmation authentication fields. The send ack counter is then advanced.
-3. Send 3 copies by default, with a random gap of 1 to 5 seconds between copies. The copies are byte-for-byte identical, so they have the same packet ID. A node that has already heard one copy drops the rest, and a copy only helps where an earlier one was not heard.
+1. After step 3 of section 8 succeeds, send a confirmation to the sender.
+2. The confirmation is sealed once, with the send key, the nonce built from the send counter, and the authenticated fields. Its plaintext is the 16 byte tag of the data packet being confirmed. The send counter is then advanced.
+3. Send up to 3 copies by default (configurable), with a random gap of 1 to 5 seconds between copies. The copies are byte-for-byte identical, so they have the same duplicate hash. A node that has already heard one copy drops the rest, and a copy only helps where an earlier one was not heard.
 4. No confirmation is sent for a duplicate, a replay or a message that failed a check.
 5. A confirmation (message ack) is not confirmed.
 
 **Sender.**
 
-1. The message is waiting for confirmation from the moment it is sealed. After the last chunk has been transmitted, start a timer of 120 seconds (configurable).
-2. Track the message waiting for confirmation by peer. There is at most one per session.
-3. When a confirmation arrives, open it with the receive key, the nonce from the ack type tag and the receive ack counter, and the confirmation authentication fields (using the tag of the message waiting). If it is valid, report the message as confirmed and advance the receive ack counter. A valid confirmation also refreshes the session timer. If no message is waiting, the confirmation is dropped.
-4. Later copies of the same confirmation are identical packets, so the duplicate cache drops them. If the cache has already forgotten them, they fail the tag check because the receive ack counter has moved on.
-5. When the timer ends, send a close packet with reason 3 and erase the session, and report the message as unconfirmed (send failed) to the application. The application decides whether to send the message again.
+1. The message is waiting for confirmation from the moment it is sealed. After the packet has been transmitted, start a timer of 120 seconds (configurable) for it.
+2. When a confirmation arrives, check its counter and tag as in section 7.3 and decrypt it. Compare the decrypted tag with the tags in the table of messages waiting for confirmation. If one matches, report that message as confirmed (using its local identifier) and remove it from the table. A valid confirmation also refreshes the session timer. If none matches, the confirmation is dropped.
+3. Later copies of the same confirmation are identical packets, so the duplicate cache drops them. If the cache has already forgotten them, the receive window rejects them.
+4. When a message's timer ends, report that message as unconfirmed (send failed) to the application, using its local identifier, and remove it from the table. The session stays open and nothing else changes. The application decides whether to send the message again. A confirmation that arrives after that is dropped.
 
-The session is erased because the counters are never sent. A message or confirmation that does not arrive leaves the counters of the two sides out of step, and neither side can then authenticate anything from the other until the session ends. Sending again with the same counter is not an option either, because that would use the same nonce with the same key for different data. A new session is the only safe way to recover. Selective retransmission is planned for a later version.
-
-The number of messages waiting for confirmation at once is at most the maximum number of open sessions, one per open session.
+Unconfirmed does not mean not delivered. The message may have arrived with every copy of its confirmation lost. A message sent again is a new message, and the protocol does not recognise it as a repeat.
 
 ## 10. Platform requirements
 
 | Piece | What it does |
 |---|---|
-| Transport | Sends a packet. Received packets are passed to the library with optional signal information. Reports the size of the received packet. |
+| Transport | Sends a packet. Received packets are passed to the library with optional signal information. Reports the size of the received packet. MUST deliver only packets that passed the radio's own integrity check (the CRC). |
 | Clock | Returns a steadily increasing time in milliseconds |
 | Scheduler | Runs a callback after a delay with the option to cancel a callback |
 | Random numbers | Fills a buffer with secure random bytes |
 | Crypto | SHA256, HKDF-SHA256, Ed25519 (public key from seed, sign, verify), X25519 (make key, agree), AES-128-CCM (seal, open), memory wipe |
 | Mutual exclusion | Keeps the library's state safe from concurrent access. Packets, timers and application calls can all arrive at any time. |
-| Identity and contacts | Loads and saves the seed. Looks up a contact by ID. Reads and writes the last handshake counter seen from a contact. Reads and writes this device's handshake counter. |
-| Event sink | Receives: message received, message incomplete, session opened, session closed (with reason), send result (confirmed, unconfirmed) |
+| Identity and contacts | Loads and saves the seed. Looks up a contact by full ID, or by ID prefix (which can return more than one contact). Reads and writes the last handshake counter seen from a contact. Reads and writes this device's handshake counter. |
+| Event sink | Receives: message received, session opened, session closed (with reason), send result for a message by its local identifier (confirmed, unconfirmed) |
 
-Packet size: all devices in a network MUST agree beforehand on the largest packet size (MTU) of the transport. The protocol has no way to negotiate it. Chunk sizes (5.3) come from it, so devices with different values cannot reassemble each other's messages.
+Packet size: all devices in a network MUST agree beforehand on the largest packet size (MTU) of the transport. The protocol has no way to negotiate it. A node cannot relay a packet larger than its own MTU, and the largest message a node can send is its MTU minus 28 bytes.
 
 Received packets MUST be passed to the library from a thread context, not from an interrupt handler, because handling a packet involves several checks and cryptographic work. If the underlying transport signals reception from an interrupt, the platform defers to a thread first and calls the library from there. The library has no scheduler of its own for this.
 
-Settings chosen at build or start: node role, max (starting) hop count, cache size, relay delay, confirmation copies and gap, all timeouts, maximum sessions, maximum chunks, maximum messages waiting for confirmation.
+Settings chosen at build or start: node role, starting hop count, cache size, relay delay, confirmation copies and gap, all timeouts, maximum sessions, maximum contacts, maximum messages waiting for confirmation (per session), rekey threshold.
 
-A passive only build needs the transport, clock, scheduler, random numbers, SHA256 and mutual exclusion.
+A passive only build needs the transport, clock, scheduler, random numbers (for the duplicate hash salt), SHA256 and mutual exclusion. It needs no storage.
 
 ## 11. Errors and drops
 
-Dropped silently, with no reply: unknown version, unassigned packet type, hop count above the maximum, wrong packet ID, unknown contact, bad signature, bad tag. Each increments an optional debug counter. A replayed or stale data, confirmation or close packet is a bad tag, because its nonce no longer matches the receiver's counters.
+A packet is dropped and never relayed when it is shorter than 2 bytes, when its duplicate hash is already in the cache, and when its hop count is 0 at relay time.
 
-Reported to the application: no session could be set up, message incomplete, message unconfirmed (treated as a message send fail), session closed, message too large.
+Every other packet that a node does not accept as its own is relayed (section 6). That includes packets of an unknown version, packets of an unassigned type, and packets that fail a check at a node that shares the target prefix.
+
+Failed checks cause no reply and no state change: unknown contact, bad signature, bad handshake counter, counter outside the receive window, bad tag. Each increments an optional debug counter. A replayed or stale data, confirmation or close packet is rejected by the receive window or by its tag.
+
+Reported to the application: no session could be set up, message unconfirmed (treated as a message send fail), session closed, message too large, message refused because the table of messages waiting for confirmation is full.
 
 ## 12. Security summary and limits
 
 - Messages are encrypted and authenticated. Keys are new for every session.
-- Senders are authenticated by signature over the handshake.
-- Old handshakes are rejected by the handshake counter. Old data, confirmations and closes are rejected because their nonce no longer matches the receiver's counters.
-- The ID is tied to the public key by a hash.
-- Sender ID, target ID, packet type, version and the reserved byte are covered by the authentication fields (the signature for handshakes), as is the tag of the message a confirmation refers to.
-- Sender ID, target ID, packet type, packet size and timing are visible to anyone listening.
-- The hop count and the reserved bits of byte 0 are not covered by anything, so an attacker can change them in a copy of a packet.
-- The packet ID is an unkeyed hash. It catches corruption, but an attacker who alters a packet can recompute it.
-- A forged or conflicting chunk can make a receiver discard a message (section 8). The sender then sees the message as unconfirmed.
+- Senders are authenticated by signature over the handshake. A responder handshake is signed over the initiation it answers, so it cannot be reused with another one.
+- Old handshakes are rejected by the handshake counter. Old data, confirmations and closes are rejected by the receive window and the tag.
+- A session is never replaced by a handshake alone. The new session has to authenticate a data packet first, so a recorded or delayed handshake cannot end a working session.
+- The ID is tied to the public key by a hash. An ID is 8 bytes, so it has 64 bits of strength. How IDs are exchanged and how contacts are stored is up to the application.
+- Packet type, version, the full sender and target IDs and the session counter are covered by the authentication fields (the signature for handshakes).
+- Sender prefix, target prefix, packet type, packet size, session counter and timing are visible to anyone listening.
+- The hop count and the reserved bits of byte 0x00 are not covered by anything, so an attacker can change them in a copy of a packet.
+- A relay does not validate packets, and the packet has no checksum of its own (the transport's CRC is relied on). A packet that is new to a node's cache is relayed, whether it is genuine or not.
+- A forged or altered packet fails its tag or signature at the target, costs the target one cryptographic check, and cannot change the state of a session.
 - Jamming, handshake flooding and battery drain are limited by rate limits only.
 - A confirmation shows the node received the message. It does not show that a person read it.
 

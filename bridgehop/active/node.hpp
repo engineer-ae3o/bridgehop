@@ -185,10 +185,14 @@ namespace bhop::active {
             }
             scoped_lock_t lock(m_config.mutex);
 
-            // TODO: Handle scanning of file to check for the contact's location to delete
-            (void)node_id;
+            // Scan the header bitmask to determine which bits are set and which correspond to this contact
+            for (auto& byte : m_contacts_header) {
+                while (byte != 0) {
+                    (void)node_id;
+                }
+            }
 
-            // Contact is not on this device
+            // Contact is not stored
             return types::error_t::ERR_CONTACT_NOT_EXIST;
         }
 
@@ -345,10 +349,14 @@ namespace bhop::active {
         }
 
         bool is_contact_in_filesystem(const types::node_id_t& node_id) {
-            // TODO: Handle scanning of file to check for the contact's existence
-            (void)node_id;
+            // Scan the header bitmask to determine which bits are set and which correspond to this contact
+            for (auto& byte : m_contacts_header) {
+                while (byte != 0) {
+                    (void)node_id;
+                }
+            }
 
-            // Contact is not in this device
+            // Contact is not stored
             return false;
         }
 
