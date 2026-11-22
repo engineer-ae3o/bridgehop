@@ -13,16 +13,16 @@
 
 namespace bhop::dedupe {
 
-    template<platform::system system, std::size_t N = config::DEDUPE_CACHE_SIZE>
+    template<platform::system system_t, std::size_t N = config::DEDUPE_CACHE_SIZE>
     class cache_t {
     public:
-        using tick_type_t = typename system::tick_type_t;
+        using tick_type_t = typename system_t::tick_type_t;
 
         // A slot with a timestamp of 0 indicates an empty slot
         using element_t = std::pair<types::packet_id_t, tick_type_t>;
 
         constexpr void erase() {
-            system::secure_memset(utils::get_byte_span(m_cache));
+            system_t::secure_memset(utils::get_byte_span(m_cache));
         }
 
         constexpr void insert_packet(const types::packet_id_t& new_packet) {
@@ -106,7 +106,7 @@ namespace bhop::dedupe {
         }
 
         [[nodiscard]] static constexpr tick_type_t get_now_ms() {
-            tick_type_t now_ms = system::now_ms();
+            tick_type_t now_ms = system_t::now_ms();
             if (now_ms == 0) [[unlikely]] {
                 // A now_ms value of 0 is reserved
                 now_ms = 1;

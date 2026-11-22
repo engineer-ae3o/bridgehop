@@ -90,6 +90,7 @@ namespace bhop::active {
         types::node_id_t get_full_id_from_prefix(const types::node_id_prefix_t& node_id_prefix, uint32_t idx) {
             (void)node_id_prefix;
             (void)idx;
+            return {};
         }
 
     private:

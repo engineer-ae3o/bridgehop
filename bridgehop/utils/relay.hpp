@@ -64,23 +64,22 @@ namespace bhop::utils {
              bool                is_active_node,
              platform::system    system,
              std::size_t         N>
-    inline void relay_packet(std::span<uint8_t>                                            packet,
+    inline void relay_packet(std::span<const uint8_t>                                      packet,
                              node_timer_t<mutex_t, timers_t, transport_t, is_active_node>& node_timer,
                              dedupe::cache_t<system, N>&                                   cache) {
-        auto* header = packet::get_header_of(packet);
+        const auto* header = packet::get_header_of(packet);
         if (header == nullptr) {
             // Invalid header. Drop
             return;
         }
 
+        // Check the hop count of the packet before attemptig to relay it
         if (((header->hop_count >> constants::HOP_COUNT_BIT_POS) & constants::HOP_COUNT_BIT_MASK) == 0) {
             // Packet's TTL (hop count) is 0. Drop
             return;
         }
 
-        // Decrement the packet's hop count, write back to the header and then retransmit the packet
-        // This immediate subtraction only works because the TTL is the lower nibble of the hop count byte
-        header->hop_count--;
+        // No need to re-add to the cache as by the time this is called, the packet already exists in the cache
 
         // Get a random delay to retransmit the packet after
         uint32_t random = 0;

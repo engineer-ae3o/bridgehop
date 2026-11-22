@@ -242,12 +242,12 @@ When a packet arrives, every node does this, in order:
 
 1. If the packet is shorter than 2 bytes, drop it.
 2. Work out the duplicate hash and look it up in the cache. If it is there, drop the packet. This applies to every node, including the target.
-3. Add the hash to the cache.
+3. Add the hash of the packet (the packet ID) to the cache if this is a new packet (we haven't seen the packet before).
 4. If this is an active node, the version is the one it supports, the packet type is assigned, the packet is long enough for that type, and the target prefix equals the first 4 bytes of its own ID, process the packet (sections 7, 8 and 9). If processing accepts the packet, the packet is consumed and is not relayed.
 5. Otherwise (this is a passive node, the packet is for someone else, the version or type is not supported, or processing did not accept it), relay the packet following step 6.
 6. If the hop count is 0, drop the packet. Otherwise lower the hop count by one, wait a random delay within the given interval and retransmit the packet.
 
-Before a node transmits any packet, whether it created the packet or is relaying it, it adds the packet's hash to its own cache. Without this, the node would hear its own packet come back from a neighbour, take it for a new packet and relay it again. For a packet the node created, the hash is added without looking it up first.
+Before a node transmits any packet, whether it created the packet or is relaying it, it adds the packet's hash to its own cache. Without this, the node would hear its own packet come back from a neighbour, take it for a new packet and relay it again. For a packet the node created, the hash is added without looking it up first. If a node was unable to create a timer to relay the packet (for reasons such as a lack of memory to allocate the necessary timer resources), it should remove it from its dedupe cache and drop the packet.
 
 A node MAY cancel a pending relay if it hears the same packet from another node first.
 

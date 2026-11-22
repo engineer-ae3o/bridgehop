@@ -117,14 +117,14 @@ namespace bhop::passive {
             }
             utils::scoped_lock_t lock(node->m_config.mutex);
 
-            // Decide whether to drop the packet immediately or further check it
+            // Decide whether to drop the packet immediately or relay it
             if (utils::drop_or_cache_packet<sha256_t>(packet, node->m_cache, node->m_debug_counter)) {
                 // Packet dropped.
                 return;
             }
 
             // Retransmit packet since passive nodes don't have any identity
-            utils::relay_packet<rng_t>(packet, node->m_node_timer, node->m_cache);
+            utils::relay_packet<sha256_t, rng_t>(packet, node->m_node_timer, node->m_cache);
         }
     };
 

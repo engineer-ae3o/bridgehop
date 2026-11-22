@@ -7,7 +7,6 @@
 #include <new>
 #include <span>
 #include <memory>
-#include <cstring>
 #include <cstdint>
 
 
@@ -15,10 +14,10 @@ namespace bhop::packet {
 
     // The packet header. Never encrypted.
     struct [[__gnu__::__packed__, __gnu__::__may_alias__]] header_t {
-        uint8_t                 hop_count{};  // The 4 bit hop count and the 4 bit reserved space
-        uint8_t                 frame_byte{}; // The protocol version and packet type
-        types::node_id_prefix_t sender_id{};  // The truncated node ID of the sender
-        types::node_id_prefix_t target_id{};  // The truncated node ID of the target
+        uint8_t                 hop_count{};        // The 4 bit hop count and the 4 bit reserved space
+        uint8_t                 frame_byte{};       // The protocol version and packet type
+        types::node_id_prefix_t sender_prefix_id{}; // The truncated node ID of the sender
+        types::node_id_prefix_t target_prefix_id{}; // The truncated node ID of the target
     };
 
     // The different payload types
@@ -30,19 +29,19 @@ namespace bhop::packet {
     };
 
     struct [[__gnu__::__packed__, __gnu__::__may_alias__]] data_t {
-        uint32_t              session_counter{}; // 2 bit direction session counter
+        uint32_t              session_counter{}; // Sender 4 byte session counter
         types::aes_auth_tag_t auth_tag{};        // Authentication tag
         // Remaining data is the variable length ciphertext
     };
 
     struct [[__gnu__::__packed__, __gnu__::__may_alias__]] message_ack_t {
-        uint32_t              session_counter{};  // 2 bit direction session counter
+        uint32_t              session_counter{};  // Sender 4 byte session counter
         types::aes_auth_tag_t auth_tag{};         // Authentication tag
         types::aes_auth_tag_t message_auth_tag{}; // Encrypted authentication tag of the message being confirmed
     };
 
     struct [[__gnu__::__packed__, __gnu__::__may_alias__]] close_t {
-        uint32_t              session_counter{}; // 2 bit direction session counter
+        uint32_t              session_counter{}; // Sender 4 byte session counter
         types::aes_auth_tag_t auth_tag{};        // Authentication tag
         types::close_reason_t reason{};          // Encrypted reason for closing the session
     };

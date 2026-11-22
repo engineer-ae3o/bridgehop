@@ -311,31 +311,16 @@ namespace bhop::active {
             }
             utils::scoped_lock_t lock(node->m_config.mutex);
 
-            // Decide whether to drop the packet immediately or further check it
+            // Decide whether to drop the packet immediately or further process it
             if (utils::drop_or_cache_packet<sha256_t>(packet, node->m_cache, node->m_debug_counter)) {
                 // Packet dropped.
                 return;
             }
 
-            const auto* header = packet::get_header_of(packet);
-            if (header == nullptr) [[unlikely]] {
-                node->m_debug_counter++;
-                return;
-            }
-
-            // Determine whether we are the target of the packet
-            if (node->m_device_identity.node_id == header->target_id) {
-                // Check whether we have the sender saved. Drop packet if we don't know the sender
-                if (node->m_storage.is_contact_stored(header->sender_id)) {
-                    // Process packet since addressed to us and we know the sender
-                    node->m_sessions.process_packet(packet);
-                } else {
-                    // We don't have the sender's ID saved. Drop
-                    node->m_debug_counter++;
-                }
-            } else {
+            // Process the packet further and determine whether its for us or to be relayed still
+            if (!node->m_sessions.is_packet_for_us(packet)) {
                 // Retransmit packet since not addressed to us
-                utils::relay_packet<rng_t>(packet, node->m_node_timer, node->m_cache);
+                utils::relay_packet<sha256_t, rng_t>(packet, node->m_node_timer, node->m_cache);
             }
         }
     };

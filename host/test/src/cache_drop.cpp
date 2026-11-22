@@ -152,7 +152,7 @@ TEST_CASE("drop spec 5.1: hop counts 0 to the maximum are accepted, above the ma
         auto opts              = unique_opts(static_cast<uint8_t>(hop + 1));
         opts.hop               = static_cast<uint8_t>(hop);
         const auto packet      = fake::data_packet(10, opts);
-        const bool should_drop = std::cmp_greater(hop, fake::cfg::MAX_HOPS_PER_PACKET);
+        const bool should_drop = std::cmp_greater(hop, fake::cfg::STARTING_HOP_COUNT);
         CHECK(dropped(packet, cache, drop_counter) == should_drop);
         CHECK(cache.is_packet_present(id_in_packet(packet)) == !should_drop);
     }
@@ -227,7 +227,7 @@ TEST_CASE("drop spec 5.1: the hop count byte is not covered by the packet ID") {
         uint32_t drop_counter = 0;
         auto     packet       = fake::data_packet(10, unique_opts(1));
         packet[0]             = byte_zero;
-        const bool in_range   = (byte_zero & 0x0F) <= fake::cfg::MAX_HOPS_PER_PACKET;
+        const bool in_range   = (byte_zero & 0x0F) <= fake::cfg::STARTING_HOP_COUNT;
         CHECK(dropped(packet, cache, drop_counter) == !in_range);
     }
 }
@@ -251,7 +251,7 @@ TEST_CASE("drop spec 5.3: a data packet with no ciphertext is dropped, a message
 
     CHECK(dropped(fake::data_packet(0, unique_opts(1)), cache, drop_counter));
     CHECK_FALSE(dropped(fake::data_packet(1, unique_opts(2)), cache, drop_counter));
-    CHECK_FALSE(dropped(fake::data_packet(fake::cfg::MAX_DATA_SIZE_PER_PACKET, unique_opts(3)), cache, drop_counter));
+    CHECK_FALSE(dropped(fake::data_packet(fake::cfg::TRANSPORT_MTU_BYTES, unique_opts(3)), cache, drop_counter));
 }
 
 TEST_CASE("drop spec 5.2: handshakes are exactly 179 bytes") {

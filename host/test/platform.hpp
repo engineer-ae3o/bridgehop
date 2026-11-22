@@ -825,7 +825,7 @@ namespace fake {
     }
 
     struct build_opts_t {
-        uint8_t          hop           = static_cast<uint8_t>(cfg::MAX_HOPS_PER_PACKET);
+        uint8_t          hop           = static_cast<uint8_t>(cfg::STARTING_HOP_COUNT);
         uint8_t          reserved_bits = 0; // upper nibble of byte 0
         uint8_t          version       = 1;
         uint8_t          reserved_byte = 0; // byte 10

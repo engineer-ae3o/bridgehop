@@ -1,6 +1,8 @@
 #pragma once
 
 
+#include "active/filesystem.hpp"
+#include "utils/constants.hpp"
 #include "utils/platform.hpp"
 #include "utils/config.hpp"
 #include "utils/common.hpp"
@@ -11,6 +13,7 @@
 #include <span>
 #include <array>
 #include <cstdint>
+#include <cstring>
 
 
 namespace bhop::active {
@@ -71,7 +74,7 @@ namespace bhop::active {
                     if (auto ret = open(peer); ret != types::error_t::ERR_OK) {
                         return ret;
                     }
-                    // open is asynchronous, so it returns before the session is established.
+                    // open is asynchronous, so it returns before the session is fully established.
                     // It takes the session to a pending state on success, so we fall through safely
                     [[fallthrough]];
                 case state_t::PENDING:
@@ -83,10 +86,76 @@ namespace bhop::active {
                     break;
             }
 
-            // TODO: Encrypt message, chunk and send
+            // TODO: Encrypt message and send
             (void)message;
+            (void)m_sessions;
 
             return types::error_t::ERR_OK;
+        }
+
+        // Return true if packet was processed by us. false if the packet is to be relayed
+        bool is_packet_for_us(std::span<const uint8_t> packet) {
+            const auto* header = packet::get_header_of(packet);
+            if (header == nullptr) {
+                // Invalid header to us. Relay
+                return false;
+            }
+
+            // We only support communication to only v1 devices
+            if (((header->frame_byte >> constants::VERSION_BIT_POS) & constants::VERSION_BIT_MASK) !=
+                constants::BRIDGEHOP_VERSION) {
+                // Unsupported version. Relay
+                return false;
+            }
+
+            // Check if we are the target of the packet and
+            if (std::memcmp() != 0) {
+                // The target prefix does not match ours. Relay
+                return false;
+            }
+
+            // Check if we have any ID corresponding to the received sender ID prefix
+            if () {
+                // We don't have any ID corresponding to the sender prefix saved. Relay
+                return false;
+            }
+
+            // Determine if this is a valid packet type with a valid length
+            const auto packet_type = static_cast<packet::type_t>(
+                (header->frame_byte >> constants::PACKET_TYPE_BIT_POS) & constants::PACKET_TYPE_BIT_MASK);
+            switch (packet_type) {
+                using enum packet::type_t;
+                case MESSAGE_DATA:
+                    if (packet.size() <= constants::DATA_PACKET_METADATA_SIZE) {
+                        return false;
+                    }
+                case HANDSHAKE_INITIATE:
+                    [[fallthrough]];
+                case HANDSHAKE_RESPOND:
+                    if (packet.size() != constants::HANDSHAKE_FULL_PACKET_SIZE) {
+                        return false;
+                    }
+                case MESSAGE_ACK:
+                    if (packet.size() != constants::MESSAGE_ACK_FULL_PACKET_SIZE) {
+                        return false;
+                    }
+                case CLOSE:
+                    if (packet.size() != constants::CLOSE_FULL_PACKET_SIZE) {
+                        return false;
+                    }
+                default:
+                    return false;
+            }
+
+            // 4. If this is an active node, the version is the one it supports,
+            // the packet type is assigned, the packet is long enough for that type,
+            // and the target prefix equals the first 4 bytes of its own ID, process
+            // the packet (sections 7, 8 and 9). If processing accepts the packet,
+            // the packet is consumed and is not relayed.
+
+            // All checks passed
+            process_packet(packet);
+            return true;
         }
 
         void process_packet(std::span<const uint8_t> packet) {
@@ -143,6 +212,7 @@ namespace bhop::active {
             state_t state{};
             // Time of last valid activity
             tick_type_t timestamp{};
+            std::size_t session_id{};
             // ID of the node we have this session with
             types::node_id_t peer_id{};
             // Session direction specific data. Allows for bidirectional traffic
