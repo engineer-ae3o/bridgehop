@@ -38,10 +38,12 @@ namespace bhop::active {
             ESTABLISHED,
         };
 
-        void init(config_t<transport_t, filesystem_t, timers_t, mutex_t>* config,
-                  node_timer_t<mutex_t, timers_t, transport_t, true>*     node_timer) {
-            m_config     = config;
-            m_node_timer = node_timer;
+        session_t(file_storage_t<filesystem_t>&                           file_storage,
+                  config_file_t&                                          device_identity,
+                  node_timer_t<mutex_t, timers_t, transport_t, true>&     node_timer,
+                  config_t<transport_t, filesystem_t, timers_t, mutex_t>& config)
+            : m_file_storage(file_storage), m_device_identity(device_identity), m_node_timer(node_timer),
+              m_config(config) {
         }
 
         types::error_t open(const types::node_id_t& peer) {
@@ -108,15 +110,17 @@ namespace bhop::active {
                 return false;
             }
 
-            // Check if we are the target of the packet and
-            if (std::memcmp() != 0) {
-                // The target prefix does not match ours. Relay
+            // Check if we are the target of the packet
+            if (std::memcmp(header->target_id_prefix.data(),
+                            m_device_identity.node_id.data(),
+                            header->target_id_prefix.size()) != 0) {
+                // The target ID prefix does not match ours. Relay
                 return false;
             }
 
-            // Check if we have any ID corresponding to the received sender ID prefix
-            if () {
-                // We don't have any ID corresponding to the sender prefix saved. Relay
+            // Check if we have any ID corresponding to the received sender ID prefix saved
+            if (m_file_storage.get_num_contacts_matching_prefix(header->sender_id_prefix) == 0) {
+                // We don't know the sender. Relay
                 return false;
             }
 
@@ -147,14 +151,9 @@ namespace bhop::active {
                     return false;
             }
 
-            // 4. If this is an active node, the version is the one it supports,
-            // the packet type is assigned, the packet is long enough for that type,
-            // and the target prefix equals the first 4 bytes of its own ID, process
-            // the packet (sections 7, 8 and 9). If processing accepts the packet,
-            // the packet is consumed and is not relayed.
-
-            // All checks passed
+            // All checks passed. We can now process the packet
             process_packet(packet);
+
             return true;
         }
 
@@ -181,18 +180,18 @@ namespace bhop::active {
         }
 
     private:
-        // A pointer to the config struct of the active node.
-        // Prevents us from copying secrets of the node.
-        config_t<transport_t, filesystem_t, timers_t, mutex_t>* m_config     = nullptr;
-        node_timer_t<mutex_t, timers_t, transport_t, true>*     m_node_timer = nullptr;
+        // References to data used by the active node
+        file_storage_t<filesystem_t>&                           m_file_storage;
+        config_file_t&                                          m_device_identity;
+        node_timer_t<mutex_t, timers_t, transport_t, true>&     m_node_timer;
+        config_t<transport_t, filesystem_t, timers_t, mutex_t>& m_config;
 
         struct direction_data_t {
             // Session key and IV data for transfers/reception
             types::aes_nonce_t session_iv{};
             types::aes_key_t   session_key{};
-            // Counters incremented after a successful message and ack send/receive
-            uint32_t ack_counter{};
-            uint32_t msg_counter{};
+            // Session counter
+            uint32_t session_counter{};
             // When transferring, this buffer is:
             // It holds the ciphertext of the message to be chunked and transmitted
             // When receiving, this buffer is:

@@ -16,8 +16,8 @@ namespace bhop::packet {
     struct [[__gnu__::__packed__, __gnu__::__may_alias__]] header_t {
         uint8_t                 hop_count{};        // The 4 bit hop count and the 4 bit reserved space
         uint8_t                 frame_byte{};       // The protocol version and packet type
-        types::node_id_prefix_t sender_prefix_id{}; // The truncated node ID of the sender
-        types::node_id_prefix_t target_prefix_id{}; // The truncated node ID of the target
+        types::node_id_prefix_t sender_id_prefix{}; // The truncated node ID of the sender
+        types::node_id_prefix_t target_id_prefix{}; // The truncated node ID of the target
     };
 
     // The different payload types

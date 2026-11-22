@@ -69,9 +69,6 @@ namespace bhop::active {
             m_config.filesystem.init();
             m_config.timer.init();
 
-            // Initialize the sessions layer
-            m_sessions.init(&m_config, &m_node_timer);
-
             if (m_config.is_first_boot) [[unlikely]] {
                 // Perform one time setup on first boot
                 one_time_setup();
@@ -235,7 +232,7 @@ namespace bhop::active {
                   rng_t,
                   sha256_t,
                   system_t>
-            m_sessions{};
+            m_sessions{m_storage, m_device_identity, m_node_timer, m_config};
 
         void cleanup() {
             {
