@@ -15,6 +15,9 @@ namespace bhop::config {
     // Read the spec before modifying any of these values.
 
 
+    // To be filled by the user for the maximum size of a packet allowed by the physical layer
+    constexpr inline uint32_t TRANSPORT_MTU_BYTES = 255;
+
     // Starting hop count per packet and dedupe cache parameters
     constexpr inline uint32_t STARTING_HOP_COUNT            = 10;
     constexpr inline uint32_t DEDUPE_CACHE_SIZE             = 2048;
@@ -22,11 +25,8 @@ namespace bhop::config {
 
     // Maxmimum active (open) sessions at any given point and maxmimum
     // messages that can be sent before receiving an ACK for any of the messages
-    constexpr inline uint32_t MAX_ACTIVE_SESSIONS       = 8;
-    constexpr inline uint32_t MAX_MESSAGES_SEND_ALLOWED = 8;
-
-    // To be filled by the user for the maximum size of a packet allowed by the physical layer
-    constexpr inline uint32_t TRANSPORT_MTU_BYTES = 255;
+    constexpr inline uint32_t MAX_ACTIVE_SESSIONS       = 16;
+    constexpr inline uint32_t MAX_MESSAGES_SEND_ALLOWED = 16;
 
     // The maximum message size allowed
     constexpr inline uint32_t MAX_MESSAGE_SIZE_BYTES = TRANSPORT_MTU_BYTES - constants::DATA_PACKET_METADATA_SIZE;

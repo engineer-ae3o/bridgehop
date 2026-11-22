@@ -18,9 +18,10 @@ namespace bhop::utils {
     // should be dropped dead in its tracks or we are to cache its ID
     // Returns true if we are to drop the packet. False if the packet
     // has its ID cached and is to be processed further.
-    template<platform::sha256 sha256, platform::system system, std::size_t N>
-    [[nodiscard]] inline bool
-    drop_or_cache_packet(std::span<const uint8_t> packet, dedupe::cache_t<system, N>& cache, uint32_t& debug_counter) {
+    template<platform::sha256 sha256_t, platform::system system_t, std::size_t N>
+    [[nodiscard]] inline bool drop_or_cache_packet(std::span<const uint8_t>      packet,
+                                                   dedupe::cache_t<system_t, N>& cache,
+                                                   uint32_t&                     debug_counter) {
         const auto* header = packet::get_header_of(packet);
         if (header == nullptr) {
             // The packet's length is less than a header's length. Invalid payload. Drop
@@ -36,7 +37,7 @@ namespace bhop::utils {
         constexpr uint32_t size_to_skip = sizeof(uint8_t);
 
         types::sha256_digest_t digest;
-        sha256::hash(packet.subspan(size_to_skip), digest);
+        sha256_t::hash(packet.subspan(size_to_skip), digest);
 
         // The packet ID is the first 8 bytes of the SHA256 of the entire payload excluding the hop count byte
         types::packet_id_t derived_packet_id;
@@ -55,8 +56,8 @@ namespace bhop::utils {
         return false;
     }
 
-    template<platform::sha256    sha256,
-             platform::rng       rng,
+    template<platform::sha256    sha256_t,
+             platform::rng       rng_t,
              platform::mutex     mutex_t,
              platform::timer     timers_t,
              platform::transport transport_t,
@@ -83,7 +84,7 @@ namespace bhop::utils {
 
         // Get a random delay to retransmit the packet after
         uint32_t random = 0;
-        rng::get(utils::get_byte_span(random));
+        rng_t::get(utils::get_byte_span(random));
 
         // Fold into the interval for retransmission of a packet
         constexpr uint32_t span = config::PROPAGATION_DELAY_MAX_MS - config::PROPAGATION_DELAY_MIN_MS + 1;
@@ -96,7 +97,7 @@ namespace bhop::utils {
             // Remove from our dedupe cache and drop.
             // Derive its packet ID so it can be dropped.
             types::sha256_digest_t digest;
-            sha256::hash(packet.subspan(sizeof(uint8_t)), digest);
+            sha256_t::hash(packet.subspan(sizeof(uint8_t)), digest);
 
             types::packet_id_t derived_packet_id;
             std::memcpy(derived_packet_id.data(), digest.data(), derived_packet_id.size());

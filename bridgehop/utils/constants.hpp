@@ -41,10 +41,9 @@ namespace bhop::constants {
     // Sizes of the different packet types
     constexpr inline uint32_t HEADER_PACKET_SIZE      = 10;
     constexpr inline uint32_t HANDSHAKE_PACKET_SIZE   = 136;
-    constexpr inline uint32_t DATA_PACKET_SIZE        = 18;
-    constexpr inline uint32_t MESSAGE_ACK_PACKET_SIZE = 34;
-    constexpr inline uint32_t CLOSE_PACKET_SIZE       = 19;
-    constexpr inline uint32_t MINIMUM_PACKET_SIZE     = 2;
+    constexpr inline uint32_t DATA_PACKET_SIZE        = 20;
+    constexpr inline uint32_t MESSAGE_ACK_PACKET_SIZE = 36;
+    constexpr inline uint32_t CLOSE_PACKET_SIZE       = 21;
 
     constexpr inline uint32_t HANDSHAKE_FULL_PACKET_SIZE   = HEADER_PACKET_SIZE + HANDSHAKE_PACKET_SIZE;
     constexpr inline uint32_t DATA_PACKET_METADATA_SIZE    = HEADER_PACKET_SIZE + DATA_PACKET_SIZE;
@@ -53,7 +52,7 @@ namespace bhop::constants {
 
     // Sizes of the IDs for a node and a packet and length of the ID of a node that gets relayed (the prefix)
     constexpr inline uint32_t PACKET_ID_LEN_BYTES      = 8;
-    constexpr inline uint32_t NODE_ID_LEN_BYTES        = 8;
+    constexpr inline uint32_t NODE_ID_LEN_BYTES        = 12;
     constexpr inline uint32_t NODE_ID_PREFIX_LEN_BYTES = 4;
 
     // Sizes of the AES parameters (AES-128-CCM) and the output from the HKDF
@@ -70,6 +69,10 @@ namespace bhop::constants {
 
     // Each node, at first boot, starts with a handshake counter of this value
     constexpr inline uint32_t DEVICE_STARTING_HANDSHAKE_COUNTER = 1;
+    constexpr inline uint32_t MINIMUM_PACKET_SIZE               = 2;
+
+    // Size of the sliding window used in open sessions
+    constexpr inline uint32_t SLIDING_WINDOW_SIZE_BITS = 64;
 
 
 } // namespace bhop::constants

@@ -11,6 +11,7 @@
 
 #include <span>
 #include <cstdint>
+#include <optional>
 
 
 namespace bhop::passive {

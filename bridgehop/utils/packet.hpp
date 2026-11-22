@@ -15,10 +15,10 @@ namespace bhop::packet {
 
     // The packet header. Never encrypted.
     struct [[__gnu__::__packed__, __gnu__::__may_alias__]] header_t {
-        uint8_t                 hop_count{}; // The 4 bit hop count and the 4 bit reserved space
-        uint8_t                 frame{};     // The protocol version and packet type
-        types::node_id_prefix_t sender_id{}; // The truncated node ID of the sender
-        types::node_id_prefix_t target_id{}; // The truncated node ID of the target
+        uint8_t                 hop_count{};  // The 4 bit hop count and the 4 bit reserved space
+        uint8_t                 frame_byte{}; // The protocol version and packet type
+        types::node_id_prefix_t sender_id{};  // The truncated node ID of the sender
+        types::node_id_prefix_t target_id{};  // The truncated node ID of the target
     };
 
     // The different payload types
@@ -30,19 +30,19 @@ namespace bhop::packet {
     };
 
     struct [[__gnu__::__packed__, __gnu__::__may_alias__]] data_t {
-        uint16_t              session_counter{}; // 2 bit direction session counter
+        uint32_t              session_counter{}; // 2 bit direction session counter
         types::aes_auth_tag_t auth_tag{};        // Authentication tag
         // Remaining data is the variable length ciphertext
     };
 
     struct [[__gnu__::__packed__, __gnu__::__may_alias__]] message_ack_t {
-        uint16_t              session_counter{};  // 2 bit direction session counter
+        uint32_t              session_counter{};  // 2 bit direction session counter
         types::aes_auth_tag_t auth_tag{};         // Authentication tag
         types::aes_auth_tag_t message_auth_tag{}; // Encrypted authentication tag of the message being confirmed
     };
 
     struct [[__gnu__::__packed__, __gnu__::__may_alias__]] close_t {
-        uint16_t              session_counter{}; // 2 bit direction session counter
+        uint32_t              session_counter{}; // 2 bit direction session counter
         types::aes_auth_tag_t auth_tag{};        // Authentication tag
         types::close_reason_t reason{};          // Encrypted reason for closing the session
     };
@@ -55,7 +55,7 @@ namespace bhop::packet {
 
     // Represents the type of a packet and how to interpret it
     enum class type_t : uint8_t {
-        MESSAGE_DATA       = 0x01, // Packet is for regular message ciphertext chunks
+        MESSAGE_DATA       = 0x01, // Packet is for message data
         HANDSHAKE_INITIATE = 0x11, // Packet is for a handshake initiation
         HANDSHAKE_RESPOND  = 0x21, // Packet is for a handshake response
         MESSAGE_ACK        = 0x31, // Packet is for a message delivery confirmation
