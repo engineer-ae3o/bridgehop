@@ -11,20 +11,19 @@ namespace bhop::types {
 
     // All error codes used by this library
     enum class [[nodiscard]] error_t : uint8_t {
-        // Standard error codes
         ERR_OK = 0,
         ERR_INVALID_ARG,
         ERR_INVALID_STATE,
         ERR_INVALID_SIZE,
         ERR_BUSY,
+
+        ERR_MESSAGE_TOO_LARGE,
         ERR_INVALID_CREDENTIALS,
 
-        // Contacts specific error codes
         ERR_CONTACT_ALREADY_EXISTS,
         ERR_CONTACT_NOT_EXIST,
         ERR_CONTACT_LIST_FULL,
 
-        // Session specific error codes
         ERR_SESSION_PENDING,
         ERR_SESSION_FAILED_TO_OPEN,
         ERR_SESSION_ALREADY_EXIST_WITH_PEER,
@@ -42,6 +41,8 @@ namespace bhop::types {
                 return "ERR_INVALID_STATE";
             case ERR_BUSY:
                 return "ERR_BUSY";
+            case ERR_MESSAGE_TOO_LARGE:
+                return "ERR_MESSAGE_TOO_LARGE";
             case ERR_INVALID_CREDENTIALS:
                 return "ERR_INVALID_CREDENTIALS";
             case ERR_INVALID_SIZE:
