@@ -67,7 +67,7 @@ namespace bhop::active {
             }
 
             const auto sid = session_id.value();
-            switch (m_sessions[sid.value()].state) {
+            switch (m_sessions[sid].state) {
                 case state_t::NONE:
                     // Already handled above. Unreachable
                     __builtin_unreachable();
@@ -77,7 +77,7 @@ namespace bhop::active {
                     // The session is still pending. The event sink will
                     // inform the user if the session got demoted to none
                     // or promoted to established. This is also the state
-                    // open_session(...) leaves the session in on return
+                    // open_session(...) leaves the session in on its return
                     return types::error_t::ERR_SESSION_PENDING;
 
                 case state_t::ESTABLISHED:
@@ -94,26 +94,40 @@ namespace bhop::active {
             }
 
             const auto sid = session_id.value();
-            switch (m_sessions[sid.value()].state) {
+            switch (m_sessions[sid].state) {
                 case state_t::NONE:
                     // Already handled above. Unreachable
                     __builtin_unreachable();
-                    return types::error_t::ERR_OK;
+                    return types::error_t::ERR_SESSION_NOT_EXIST_WITH_PEER;
 
                 case state_t::PENDING:
                     // The session is pending. Our action depends on
                     // whether we initiated the session or not
                     if (m_sessions[sid].is_initiator) {
-                        // If we are the initiator and still pending, it means
+                        // Since we are the initiator and in the pending state, it means
                         // we are still waiting for our peer to send their handshake
                         // response to us. The session keys have not been established
-                        // so we cannot send a close packet. Instea
-                        m_sessions;
+                        // so we cannot send a close packet. Instead, we set a flag
+                        // which gets checked when the peer sends their handshake and
+                        // tells us whether to immediately close the session or not.
+                        // Setting this flag causes us to drop the session immediately
+                        // after receiving the handshake response from our target. If we
+                        // did not receive their response after the timeout, the session
+                        // still dies. Either way, the session gets dropped.
+                        m_sessions[sid].request_session_close = true;
+                        return types::error_t::ERR_SESSION_PENDING;
                     } else {
-                        //
+                        // Since we are the responder and in the pending state, it means
+                        // we've sent our response packet and the session keys have been
+                        // established, but we are waiting for the initiator to send their
+                        // first data packet and promote us to the established state. But
+                        // as the session keys have been established, we can infact send the
+                        // close packet to our peer and get them to drop their session with
+                        // us. In the off chance that they did not receive our response, their
+                        // handshake initiation will timeout and the session still gets dropped
                         close_session(sid);
+                        return types::error_t::ERR_OK;
                     }
-                    return types::error_t::ERR_SESSION_PENDING;
 
                 case state_t::ESTABLISHED:
                     // Session already exists in the established state with the peer
@@ -130,11 +144,8 @@ namespace bhop::active {
 
             switch (get_session_state_with(peer)) {
                 case state_t::NONE:
-                    // If a session doesn't exist with the peer,
-                    // try to open one before attempting to send
-                    if (auto ret = open(peer); ret != types::error_t::ERR_OK) {
-                        return ret;
-                    }
+                    // If a session doesn't exist with the peer, try to open one before attempting to send
+                    (void)open(peer);
                     // open is asynchronous, so it returns before the session is fully established.
                     // It takes the session to a pending state on success, so we fall through safely
                     [[fallthrough]];
@@ -150,8 +161,6 @@ namespace bhop::active {
             // TODO: Encrypt message and send
             (void)message;
             (void)m_sessions;
-
-            // Construct the AAD for this operation
 
             return types::error_t::ERR_OK;
         }
@@ -172,9 +181,9 @@ namespace bhop::active {
             }
 
             // Check if we are the target of the packet
-            if (std::memcmp(header->target_id_prefix.data(),
+            if (std::memcmp(&header->target_id_prefix,
                             m_device_identity.node_id.data(),
-                            header->target_id_prefix.size()) != 0) {
+                            sizeof(header->target_id_prefix)) != 0) {
                 // The target ID prefix does not match ours. Relay
                 return false;
             }
@@ -216,11 +225,6 @@ namespace bhop::active {
             process_packet(packet);
 
             return true;
-        }
-
-        void process_packet(std::span<const uint8_t> packet) {
-            (void)packet;
-            (void)m_sessions;
         }
 
         void close_all() {
@@ -270,8 +274,8 @@ namespace bhop::active {
             direction_data_t transfer{};
             direction_data_t receive{};
 
-            // This is used to request a session close when the session state is
-            // pending and we are the responder in the handshake. This is because
+            // When this flag is set,
+            // NOTE: It is only checked
             bool request_session_close{};
         };
 
@@ -310,6 +314,12 @@ namespace bhop::active {
             // No free slots. Evict the oldest session and use it as the new session ID
             close_session(oldest_sid);
             return oldest_sid;
+        }
+
+        // Process a packet sent to us
+        void process_packet(std::span<const uint8_t> packet) {
+            (void)packet;
+            (void)m_sessions;
         }
 
         // Opens a session with a peer and leaves its state at the pending state

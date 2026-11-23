@@ -46,6 +46,9 @@ namespace bhop::active {
             return types::error_t::ERR_OK;
         }
 
+        // TODO: Implement delete_contact(...), is_contact_stored(...),
+        // get_num_contacts_matching_prefix(...) and get_full_id_from_prefix(...)
+
         // Remove a contact with its ID
         types::error_t delete_contact(const types::node_id_t& node_id) {
             // Scan the header bitmask to determine which bits are set and which correspond to this contact
@@ -72,7 +75,7 @@ namespace bhop::active {
         }
 
         // These two are to be used together
-        // This function returns the number of full IDs that have this prefix
+        // This function returns the number of full IDs that start with this prefix
         uint32_t get_num_contacts_matching_prefix(const types::node_id_prefix_t& node_id_prefix) {
             uint32_t found = 0;
 

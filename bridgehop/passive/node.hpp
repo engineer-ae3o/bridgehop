@@ -72,7 +72,7 @@ namespace bhop::passive {
             return types::error_t::ERR_OK;
         }
 
-        // A passive node doesn't do much work. It only does active work when a packet arrives.
+        // A passive node doesn't do much work. It only does work when a packet arrives.
 
         // Gets the debug counter. Pretty self explanatory
         [[nodiscard]] std::optional<uint32_t> get_debug_counter() const {
