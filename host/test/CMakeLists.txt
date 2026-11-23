@@ -1,17 +1,7 @@
 cmake_minimum_required(VERSION 4.0)
 
 set(SRCS
-    src/mesh.cpp
-    src/relay.cpp
-    src/cache.cpp
-    src/common.cpp
     src/runner.cpp
-    src/platform.cpp
-    src/node_timer.cpp
-    src/cache_drop.cpp
-    src/active_node.cpp
-    src/passive_node.cpp
-    src/layout_constants.cpp
 )
 
 set(INC

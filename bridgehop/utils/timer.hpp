@@ -2,6 +2,7 @@
 
 
 #include "utils/platform.hpp"
+#include "utils/packet.hpp"
 #include "utils/config.hpp"
 
 #include <span>
@@ -39,37 +40,22 @@ namespace bhop {
         // Transmits a packet after a timeout.
         // Returns true if a timer could be created for the packet. False otherwise
         [[nodiscard]] bool relay_pending_packet(std::span<const uint8_t> packet, uint32_t timeout_ms) {
-            if (packet.size() > config::MAX_PACKET_SIZE) {
+            if (packet.size() > config::TRANSPORT_MTU_BYTES) {
                 return false;
             }
             for (auto& slot : m_pending_packets) {
                 if (slot.timer == std::nullopt) {
+                    // Copy the packet into our local storage, get a pointer to its header and decrement the hop count
                     std::memcpy(slot.packet.data(), packet.data(), packet.size());
+                    auto* header = packet::get_header_of(slot.packet);
+                    header->hop_count--;
+                    // Get the packet's size and start the relay timer
                     slot.packet_size = packet.size();
                     slot.timer       = m_timer.create_start_timer(packet_relay_callback, this, timeout_ms);
                     return true;
                 }
             }
             return false;
-        }
-
-        // Ends any previously pending timers for the session before registering the new requested one
-        void start_session_timer(uint8_t session_id, callback_type_t callback, void* ctx, uint32_t timeout_ms)
-            requires(is_active_node)
-        {
-            end_session_timer(session_id);
-            m_session_timers.at(session_id) = m_timer.create_start_timer(callback, ctx, timeout_ms);
-        }
-
-        // Ends any previously pending timers for the session
-        void end_session_timer(uint8_t session_id)
-            requires(is_active_node)
-        {
-            auto& session_timer = m_session_timers.at(session_id);
-            if (session_timer.has_value()) {
-                m_timer.cancel_callback(session_timer.value());
-                session_timer = std::nullopt;
-            }
         }
 
         // Cancel all pending timers
@@ -87,6 +73,25 @@ namespace bhop {
                     m_timer.cancel_callback(slot.timer.value());
                     slot.timer = std::nullopt;
                 }
+            }
+        }
+
+        // Ends any previously pending timers for the session before registering the new requested one
+        void start_session_timer(std::size_t session_id, callback_type_t callback, void* ctx, uint32_t timeout_ms)
+            requires(is_active_node)
+        {
+            end_session_timer(session_id);
+            m_session_timers.at(session_id) = m_timer.create_start_timer(callback, ctx, timeout_ms);
+        }
+
+        // Ends any previously pending timers for the session
+        void end_session_timer(std::size_t session_id)
+            requires(is_active_node)
+        {
+            auto& session_timer = m_session_timers.at(session_id);
+            if (session_timer.has_value()) {
+                m_timer.cancel_callback(session_timer.value());
+                session_timer = std::nullopt;
             }
         }
 
@@ -120,8 +125,8 @@ namespace bhop {
             // When a node receives a packet, the buffer in which the packet is stored is owned by the
             // transport layer, so when the timer finishes running, it is not guaranteed that the packet
             // is still in the origin buffer, so we have to copy and store the packet data here.
-            std::array<uint8_t, config::MAX_PACKET_SIZE> packet{};
-            std::size_t                                  packet_size{};
+            std::array<uint8_t, config::TRANSPORT_MTU_BYTES> packet{};
+            std::size_t                                      packet_size{};
         };
         std::array<pending_packet_data_t, config::MAX_PENDING_PACKETS_TO_RELAY> m_pending_packets{};
 

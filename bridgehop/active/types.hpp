@@ -64,7 +64,7 @@ namespace bhop::active {
     // The contacts file stores the bitmask of used contact slots, then the contacts.
     // A contact slot stores the node ID of a peer and the highest counter received
     // from that contact during a handshake with it.
-    struct contact_slot_t {
+    struct [[__gnu__::__packed__]] contact_slot_t {
         types::node_id_t node_id{};
         uint64_t         handshake_counter{};
     };

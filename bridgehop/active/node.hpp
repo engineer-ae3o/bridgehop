@@ -1,6 +1,7 @@
 #pragma once
 
 
+#include "utils/mutex.hpp"
 #include "utils/types.hpp"
 #include "utils/relay.hpp"
 #include "utils/timer.hpp"
@@ -11,6 +12,7 @@
 #include "active/types.hpp"
 #include "active/session.hpp"
 #include "utils/platform.hpp"
+#include "active/filesystem.hpp"
 
 #include <bit>
 #include <span>
@@ -67,9 +69,6 @@ namespace bhop::active {
             m_config.filesystem.init();
             m_config.timer.init();
 
-            // Initialize the sessions layer
-            m_sessions.init(&m_config, &m_node_timer);
-
             if (m_config.is_first_boot) [[unlikely]] {
                 // Perform one time setup on first boot
                 one_time_setup();
@@ -106,8 +105,8 @@ namespace bhop::active {
                 return types::error_t::ERR_INVALID_STATE;
             }
 
-            scoped_lock_t lock(m_config.mutex);
-            if (!is_contact_in_filesystem(peer)) [[unlikely]] {
+            utils::scoped_lock_t lock(m_config.mutex);
+            if (!m_storage.is_contact_stored(peer)) [[unlikely]] {
                 return types::error_t::ERR_CONTACT_NOT_EXIST;
             }
 
@@ -120,8 +119,8 @@ namespace bhop::active {
                 return types::error_t::ERR_INVALID_STATE;
             }
 
-            scoped_lock_t lock(m_config.mutex);
-            if (!is_contact_in_filesystem(peer)) [[unlikely]] {
+            utils::scoped_lock_t lock(m_config.mutex);
+            if (!m_storage.is_contact_stored(peer)) [[unlikely]] {
                 return types::error_t::ERR_CONTACT_NOT_EXIST;
             }
 
@@ -135,8 +134,8 @@ namespace bhop::active {
                 return types::error_t::ERR_INVALID_STATE;
             }
 
-            scoped_lock_t lock(m_config.mutex);
-            if (!is_contact_in_filesystem(peer)) [[unlikely]] {
+            utils::scoped_lock_t lock(m_config.mutex);
+            if (!m_storage.is_contact_stored(peer)) [[unlikely]] {
                 return types::error_t::ERR_CONTACT_NOT_EXIST;
             }
 
@@ -151,31 +150,8 @@ namespace bhop::active {
             if (!m_is_initialized) [[unlikely]] {
                 return types::error_t::ERR_INVALID_STATE;
             }
-
-            scoped_lock_t lock(m_config.mutex);
-            if (is_contact_in_filesystem(node_id)) [[unlikely]] {
-                return types::error_t::ERR_CONTACT_ALREADY_EXISTS;
-            }
-
-            // Find the first free slot in the file by getting the first 0 bit in the file header bitmask
-            const auto index = utils::get_index_of_first_0_bit(m_contacts_header);
-            if (index == std::nullopt || index.value() >= config::MAX_CONTACTS) [[unlikely]] {
-                // All bits are set or all contact slots are used
-                return types::error_t::ERR_CONTACT_LIST_FULL;
-            }
-
-            // Construct the new contact and write back to the file with the index as the file offset
-            const contact_slot_t contact = {.node_id = node_id, .handshake_counter = 0};
-            m_config.filesystem.write(types::file_t::CONTACTS,
-                                      utils::get_byte_span(contact),
-                                      CONTACTS_FILE_SLOTS_OFFSET +
-                                          static_cast<uint32_t>(index.value() * sizeof(contact)));
-
-            // Mark slot as used and write back header to the file
-            m_contacts_header[index.value() / 8] |= static_cast<uint8_t>(1UL << (index.value() % 8));
-            m_config.filesystem.write(types::file_t::CONTACTS, utils::get_byte_span(m_contacts_header), 0);
-
-            return types::error_t::ERR_OK;
+            utils::scoped_lock_t lock(m_config.mutex);
+            return m_storage.add_contact(node_id);
         }
 
         // Remove a contact with its ID
@@ -183,25 +159,16 @@ namespace bhop::active {
             if (!m_is_initialized) [[unlikely]] {
                 return types::error_t::ERR_INVALID_STATE;
             }
-            scoped_lock_t lock(m_config.mutex);
-
-            // Scan the header bitmask to determine which bits are set and which correspond to this contact
-            for (auto& byte : m_contacts_header) {
-                while (byte != 0) {
-                    (void)node_id;
-                }
-            }
-
-            // Contact is not stored
-            return types::error_t::ERR_CONTACT_NOT_EXIST;
+            utils::scoped_lock_t lock(m_config.mutex);
+            return m_storage.delete_contact(node_id);
         }
 
         [[nodiscard]] bool is_contact_stored(const types::node_id_t& node_id) {
             if (!m_is_initialized) [[unlikely]] {
                 return false;
             }
-            scoped_lock_t lock(m_config.mutex);
-            return is_contact_in_filesystem(node_id);
+            utils::scoped_lock_t lock(m_config.mutex);
+            return m_storage.is_contact_stored(node_id);
         }
 
         // Gets the number of stored contacts. Don't need to say anything else
@@ -209,7 +176,7 @@ namespace bhop::active {
             if (!m_is_initialized) [[unlikely]] {
                 return std::nullopt;
             }
-            scoped_lock_t lock(m_config.mutex);
+            utils::scoped_lock_t lock(m_config.mutex);
             return utils::count_set_bits(m_contacts_header);
         }
 
@@ -218,7 +185,7 @@ namespace bhop::active {
             if (!m_is_initialized) [[unlikely]] {
                 return std::nullopt;
             }
-            scoped_lock_t lock(m_config.mutex);
+            utils::scoped_lock_t lock(m_config.mutex);
             return m_device_identity.node_id;
         }
 
@@ -251,6 +218,9 @@ namespace bhop::active {
         // The contacts file header. Used as a file cache
         contacts_file_header_t m_contacts_header{};
 
+        // Abstracts file operations
+        file_storage_t<filesystem_t> m_storage{m_config.filesystem, m_contacts_header};
+
         // Handles all events related to sessions
         session_t<transport_t,
                   filesystem_t,
@@ -262,32 +232,11 @@ namespace bhop::active {
                   rng_t,
                   sha256_t,
                   system_t>
-            m_sessions{};
-
-        // Where the contact slots start in the contacts file
-        static constexpr uint32_t CONTACTS_FILE_SLOTS_OFFSET = sizeof(contacts_file_header_t);
-
-        class scoped_lock_t {
-        public:
-            explicit scoped_lock_t(mutex_t& lock) : m_lock(lock) {
-                m_lock.take();
-            }
-            ~scoped_lock_t() {
-                m_lock.give();
-            }
-
-            scoped_lock_t(scoped_lock_t&&)                 = delete;
-            scoped_lock_t(const scoped_lock_t&)            = delete;
-            scoped_lock_t& operator=(scoped_lock_t&&)      = delete;
-            scoped_lock_t& operator=(const scoped_lock_t&) = delete;
-
-        private:
-            mutex_t& m_lock;
-        };
+            m_sessions{m_storage, m_device_identity, m_node_timer, m_config};
 
         void cleanup() {
             {
-                scoped_lock_t lock(m_config.mutex);
+                utils::scoped_lock_t lock(m_config.mutex);
                 m_sessions.close_all();
                 m_cache.erase();
                 m_node_timer.cancel_all();
@@ -313,8 +262,11 @@ namespace bhop::active {
             types::sha256_digest_t digest{};
             sha256_t::hash(m_device_identity.ed25519_pub_key, digest);
 
-            // The device's node ID is the first 16 bytes of the SHA256 of the Ed25519 public key
+            // The device's node ID is the first couple of bytes of the SHA256 of the Ed25519 public key
             std::memcpy(m_device_identity.node_id.data(), digest.data(), m_device_identity.node_id.size());
+
+            // Set the starting handshake counter value
+            m_device_identity.handshake_counter = constants::DEVICE_STARTING_HANDSHAKE_COUNTER;
 
             // We now have our complete device identity. Write back to the files
             // The config file is written last so that in the event of power loss mid write, on the next boot,
@@ -341,57 +293,32 @@ namespace bhop::active {
             std::memcpy(rederived_node_id.data(), digest.data(), rederived_node_id.size());
 
             if ((rederived_node_id != m_device_identity.node_id) ||
-                (rederived_ed25519_pub_key != m_device_identity.ed25519_pub_key)) {
+                (rederived_ed25519_pub_key != m_device_identity.ed25519_pub_key) ||
+                (m_device_identity.handshake_counter < constants::DEVICE_STARTING_HANDSHAKE_COUNTER)) {
                 return types::error_t::ERR_INVALID_CREDENTIALS;
             }
 
             return types::error_t::ERR_OK;
         }
 
-        bool is_contact_in_filesystem(const types::node_id_t& node_id) {
-            // Scan the header bitmask to determine which bits are set and which correspond to this contact
-            for (auto& byte : m_contacts_header) {
-                while (byte != 0) {
-                    (void)node_id;
-                }
-            }
-
-            // Contact is not stored
-            return false;
-        }
-
         static void on_packet_reception(void* arg, std::span<uint8_t> packet) {
             auto* node = static_cast<node_t*>(arg);
-            if (!node->m_is_initialized || packet.size() > config::MAX_PACKET_SIZE) {
+            if (!node->m_is_initialized || packet.size() < constants::MINIMUM_PACKET_SIZE ||
+                packet.size() > config::TRANSPORT_MTU_BYTES) {
                 return;
             }
-            scoped_lock_t lock(node->m_config.mutex);
+            utils::scoped_lock_t lock(node->m_config.mutex);
 
-            // Decide whether to drop the packet immediately or further check it
+            // Decide whether to drop the packet immediately or further process it
             if (utils::drop_or_cache_packet<sha256_t>(packet, node->m_cache, node->m_debug_counter)) {
                 // Packet dropped.
                 return;
             }
 
-            const auto* header = packet::get_header_of(packet);
-            if (header == nullptr) [[unlikely]] {
-                node->m_debug_counter++;
-                return;
-            }
-
-            // Determine whether we are the target of the packet
-            if (node->m_device_identity.node_id == header->target_id) {
-                // Check whether we have the sender saved. Drop packet if we don't know the sender
-                if (node->is_contact_in_filesystem(header->sender_id)) {
-                    // Process packet since addressed to us and we know the sender
-                    node->m_sessions.process_packet(packet);
-                } else {
-                    // We don't have the sender's ID saved. Drop
-                    node->m_debug_counter++;
-                }
-            } else {
+            // Process the packet further and determine whether its for us or to be relayed still
+            if (!node->m_sessions.is_packet_for_us(packet)) {
                 // Retransmit packet since not addressed to us
-                utils::relay_packet<rng_t>(packet, node->m_node_timer, node->m_cache);
+                utils::relay_packet<sha256_t, rng_t>(packet, node->m_node_timer, node->m_cache);
             }
         }
     };

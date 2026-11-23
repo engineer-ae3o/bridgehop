@@ -1,6 +1,8 @@
 #pragma once
 
 
+#include "active/filesystem.hpp"
+#include "utils/constants.hpp"
 #include "utils/platform.hpp"
 #include "utils/config.hpp"
 #include "utils/common.hpp"
@@ -11,6 +13,8 @@
 #include <span>
 #include <array>
 #include <cstdint>
+#include <cstring>
+#include <optional>
 
 
 namespace bhop::active {
@@ -29,49 +33,122 @@ namespace bhop::active {
     public:
         using tick_type_t = typename system_t::tick_type_t;
 
+        // Session ID
+        using sid_t = std::size_t;
+
         enum class [[nodiscard]] state_t : uint8_t {
             NONE,
             PENDING,
             ESTABLISHED,
         };
 
-        void init(config_t<transport_t, filesystem_t, timers_t, mutex_t>* config,
-                  node_timer_t<mutex_t, timers_t, transport_t, true>*     node_timer) {
-            m_config     = config;
-            m_node_timer = node_timer;
+        session_t(file_storage_t<filesystem_t>&                           file_storage,
+                  config_file_t&                                          device_identity,
+                  node_timer_t<mutex_t, timers_t, transport_t, true>&     node_timer,
+                  config_t<transport_t, filesystem_t, timers_t, mutex_t>& config)
+            : m_file_storage(file_storage), m_device_identity(device_identity), m_node_timer(node_timer),
+              m_config(config) {
         }
 
+        // Opens a session with the given peer. Uses a free session slot.
+        // If no free session slot, it evicts the session with the oldest
+        // event and uses its slot. Leaves the session state with that peer
+        // in the pending state. When the peer send its responder handshake,
+        // the user event sink is called and is informed that the session was
+        // successfully established. If the timeout expires with no response
+        // from our target, the user is informed that the session could not be
+        // established, which then frees the session slot to use for other peers.
         types::error_t open(const types::node_id_t& peer) {
-            if (get_session_state_with(peer) != state_t::NONE) {
-                return types::error_t::ERR_SESSION_ALREADY_EXIST_WITH_PEER;
+            const auto session_id = get_peer_session_id(peer);
+            if (session_id == std::nullopt) {
+                // No session exists with the peer. Open a new one
+                open_session(peer);
+                return types::error_t::ERR_OK;
             }
 
-            // TODO: Send handshake packet
-            (void)m_sessions;
+            const auto sid = session_id.value();
+            switch (m_sessions[sid].state) {
+                case state_t::NONE:
+                    // Already handled above. Unreachable
+                    __builtin_unreachable();
+                    return types::error_t::ERR_OK;
 
-            return types::error_t::ERR_OK;
+                case state_t::PENDING:
+                    // The session is still pending. The event sink will
+                    // inform the user if the session got demoted to none
+                    // or promoted to established. This is also the state
+                    // open_session(...) leaves the session in on its return
+                    return types::error_t::ERR_SESSION_PENDING;
+
+                case state_t::ESTABLISHED:
+                    // Session already exists in the established state with the peer
+                    return types::error_t::ERR_SESSION_ALREADY_EXIST_WITH_PEER;
+            }
         }
 
+        // Closes an open or pending session with the given peer
         types::error_t close(const types::node_id_t& peer) {
-            if (get_session_state_with(peer) == state_t::NONE) {
+            const auto session_id = get_peer_session_id(peer);
+            if (session_id == std::nullopt) {
+                // No session exists with the peer
                 return types::error_t::ERR_SESSION_NOT_EXIST_WITH_PEER;
             }
 
-            // TODO: Send close packet
-            (void)m_sessions;
+            const auto sid = session_id.value();
+            switch (m_sessions[sid].state) {
+                case state_t::NONE:
+                    // Already handled above. Unreachable
+                    __builtin_unreachable();
+                    return types::error_t::ERR_SESSION_NOT_EXIST_WITH_PEER;
 
-            return types::error_t::ERR_OK;
+                case state_t::PENDING:
+                    // The session is pending. Our action depends on
+                    // whether we initiated the session or not
+                    if (m_sessions[sid].is_initiator) {
+                        // Since we are the initiator and in the pending state, it means
+                        // we are still waiting for our peer to send their handshake
+                        // response to us. The session keys have not been established
+                        // so we cannot send a close packet. Instead, we set a flag
+                        // which gets checked when the peer sends their handshake and
+                        // tells us whether to immediately close the session or not.
+                        // Setting this flag causes us to drop the session immediately
+                        // after receiving the handshake response from our target. If we
+                        // did not receive their response after the timeout, the session
+                        // still dies. Either way, the session gets dropped.
+                        m_sessions[sid].request_session_close = true;
+                        return types::error_t::ERR_SESSION_PENDING;
+                    } else {
+                        // Since we are the responder and in the pending state, it means
+                        // we've sent our response packet and the session keys have been
+                        // established, but we are waiting for the initiator to send their
+                        // first data packet and promote us to the established state. But
+                        // as the session keys have been established, we can infact send the
+                        // close packet to our peer and get them to drop their session with
+                        // us. In the off chance that they did not receive our response, their
+                        // handshake initiation will timeout and the session still gets dropped
+                        close_session(sid);
+                        return types::error_t::ERR_OK;
+                    }
+
+                case state_t::ESTABLISHED:
+                    // Session already exists in the established state with the peer
+                    // We can send the close packet without any extra logic needed
+                    close_session(sid);
+                    return types::error_t::ERR_OK;
+            }
         }
 
+        // Send a message to a peer. Opens a session if none exists with the peer
         types::error_t send(const types::node_id_t& peer, std::span<const uint8_t> message) {
+            if (message.size() == 0 || message.size() > config::MAX_MESSAGE_SIZE_BYTES) {
+                return types::error_t::ERR_MESSAGE_TOO_LARGE;
+            }
+
             switch (get_session_state_with(peer)) {
                 case state_t::NONE:
-                    // If a session doesn't exist with the peer,
-                    // try to open one before attempting to send
-                    if (auto ret = open(peer); ret != types::error_t::ERR_OK) {
-                        return ret;
-                    }
-                    // open is asynchronous, so it returns before the session is established.
+                    // If a session doesn't exist with the peer, try to open one before attempting to send
+                    (void)open(peer);
+                    // open is asynchronous, so it returns before the session is fully established.
                     // It takes the session to a pending state on success, so we fall through safely
                     [[fallthrough]];
                 case state_t::PENDING:
@@ -83,17 +160,74 @@ namespace bhop::active {
                     break;
             }
 
-            // TODO: Encrypt message, chunk and send
+            // TODO: Encrypt message and send
             (void)message;
+            (void)m_sessions;
 
             return types::error_t::ERR_OK;
         }
 
-        void process_packet(std::span<const uint8_t> packet) {
-            (void)packet;
-            (void)m_sessions;
+        // Return true if packet was processed by us. false if the packet is to be relayed
+        [[nodiscard]] bool is_packet_for_us(std::span<const uint8_t> packet) {
+            const auto* header = packet::get_header_of(packet);
+            if (header == nullptr) {
+                // Invalid header to us. Relay
+                return false;
+            }
+
+            // We only support communication to only v1 devices
+            if (((header->frame_byte >> constants::VERSION_BIT_POS) & constants::VERSION_BIT_MASK) !=
+                constants::BRIDGEHOP_VERSION) {
+                // Unsupported version. Relay
+                return false;
+            }
+
+            // Check if we are the target of the packet
+            if (!system_t::constant_time_memcmp(header->target_id_prefix.data(), m_device_identity.node_id.data())) {
+                // The target ID prefix does not match ours. Relay
+                return false;
+            }
+
+            // Check if we have any ID corresponding to the received sender ID prefix saved
+            if (m_file_storage.get_num_contacts_matching_prefix(header->sender_id_prefix) == 0) {
+                // We don't know the sender. Relay
+                return false;
+            }
+
+            // Determine if this is a valid packet type with a valid length
+            const auto packet_type = static_cast<packet::type_t>(
+                (header->frame_byte >> constants::PACKET_TYPE_BIT_POS) & constants::PACKET_TYPE_BIT_MASK);
+            switch (packet_type) {
+                using enum packet::type_t;
+                case MESSAGE_DATA:
+                    if (packet.size() <= constants::DATA_PACKET_METADATA_SIZE) {
+                        return false;
+                    }
+                case HANDSHAKE_INITIATE:
+                    [[fallthrough]];
+                case HANDSHAKE_RESPOND:
+                    if (packet.size() != constants::HANDSHAKE_FULL_PACKET_SIZE) {
+                        return false;
+                    }
+                case MESSAGE_ACK:
+                    if (packet.size() != constants::MESSAGE_ACK_FULL_PACKET_SIZE) {
+                        return false;
+                    }
+                case CLOSE:
+                    if (packet.size() != constants::CLOSE_FULL_PACKET_SIZE) {
+                        return false;
+                    }
+                default:
+                    return false;
+            }
+
+            // All checks passed. We can now process the packet
+            process_packet(packet);
+
+            return true;
         }
 
+        // Closes all open session, regardless of their state with us
         void close_all() {
             for (const auto& session : m_sessions) {
                 if (session.state != state_t::NONE) {
@@ -102,28 +236,19 @@ namespace bhop::active {
             }
         }
 
-        state_t get_session_state_with(const types::node_id_t& peer) const {
-            for (const auto& session : m_sessions) {
-                if ((session.state != state_t::NONE) && (peer == session.peer_id)) {
-                    return session.state;
-                }
-            }
-            return state_t::NONE;
-        }
-
     private:
-        // A pointer to the config struct of the active node.
-        // Prevents us from copying secrets of the node.
-        config_t<transport_t, filesystem_t, timers_t, mutex_t>* m_config     = nullptr;
-        node_timer_t<mutex_t, timers_t, transport_t, true>*     m_node_timer = nullptr;
+        // References to data owned by the active node class and needed by us
+        file_storage_t<filesystem_t>&                           m_file_storage;
+        config_file_t&                                          m_device_identity;
+        node_timer_t<mutex_t, timers_t, transport_t, true>&     m_node_timer;
+        config_t<transport_t, filesystem_t, timers_t, mutex_t>& m_config;
 
         struct direction_data_t {
             // Session key and IV data for transfers/reception
             types::aes_nonce_t session_iv{};
             types::aes_key_t   session_key{};
-            // Counters incremented after a successful message and ack send/receive
-            uint32_t ack_counter{};
-            uint32_t msg_counter{};
+            // Session counter
+            uint32_t session_counter{};
             // When transferring, this buffer is:
             // It holds the ciphertext of the message to be chunked and transmitted
             // When receiving, this buffer is:
@@ -143,14 +268,83 @@ namespace bhop::active {
             state_t state{};
             // Time of last valid activity
             tick_type_t timestamp{};
+            sid_t       session_id{};
             // ID of the node we have this session with
             types::node_id_t peer_id{};
             // Session direction specific data. Allows for bidirectional traffic
             direction_data_t transfer{};
             direction_data_t receive{};
+
+            // When this flag is set,
+            // NOTE: It is only checked
+            bool request_session_close{};
         };
 
         std::array<session_data_t, config::MAX_ACTIVE_SESSIONS> m_sessions{};
+
+        // Returns the session ID to a session with the given peer.
+        // Returns std::nullopt if no established session with the peer
+        [[nodiscard]] std::optional<sid_t> get_peer_session_id(const types::node_id_t& peer) const {
+            for (sid_t sid = 0; sid < config::MAX_ACTIVE_SESSIONS; sid++) {
+                if ((m_sessions[sid].state != state_t::NONE) && (peer == m_sessions[sid].peer_id)) {
+                    return sid;
+                }
+            }
+            return std::nullopt;
+        }
+
+        // Returns our state in a session with the given peer
+        state_t get_session_state_with(const types::node_id_t& peer) const {
+            const auto sid = get_peer_session_id(peer);
+            if (sid == std::nullopt) {
+                return state_t::NONE;
+            }
+            return m_sessions[sid.value()].state;
+        }
+
+        // Searches for any available session slot. If none, evicts
+        // the session with the oldest event and get its session ID
+        [[nodiscard]] sid_t get_new_session_id() {
+            // Scan for the first free session slot and get its ID
+            sid_t       oldest_sid       = 0;
+            tick_type_t oldest_timestamp = m_sessions[oldest_sid].timestamp;
+            const auto  now_ms           = system_t::now_ms();
+            for (sid_t sid = 0; sid < config::MAX_ACTIVE_SESSIONS; sid++) {
+                if (m_sessions[sid].state == state_t::NONE) {
+                    return sid;
+                }
+                if ((now_ms - m_sessions[sid].timestamp) > (now_ms - m_sessions[oldest_sid].timestamp)) {
+                    oldest_sid = sid;
+                }
+            }
+            // No free slots. Evict the oldest session and use it as the new session ID
+            close_session(oldest_sid);
+            return oldest_sid;
+        }
+
+        // Process a packet sent to us
+        void process_packet(std::span<const uint8_t> packet) {
+            // TODO: Further process the packet
+            (void)packet;
+            (void)m_sessions;
+        }
+
+        // Opens a session with a peer and leaves its state at the pending state
+        void open_session(const types::node_id_t peer) {
+            // Get a session ID to use for this peer
+            const sid_t sid = get_new_session_id();
+
+            // TODO: Send handshake packet
+            (void)peer;
+            (void)sid;
+        }
+
+        // Closes a session with its session ID
+        void close_session(sid_t sid, types::close_reason_t reason = types::close_reason_t::CLOSED_BY_USER) {
+            // TODO: Send close packet
+            (void)sid;
+            (void)reason;
+        }
     };
 
 } // namespace bhop::active

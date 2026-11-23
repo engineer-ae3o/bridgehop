@@ -24,18 +24,18 @@ namespace bhop::platform {
     static_assert(std::endian::native == std::endian::little);
 
     template<class T>
-    concept transport =
-        requires(T& type, std::span<const uint8_t> packet, void (*callback)(void*, std::span<uint8_t>), void* ctx) {
-            // init initializes necessary state used by the transport object and deinit tears them down
-            // Since reception is an inherently asynchronous event, we register a callback that gets
-            // called when a packet is received, and the app passes a span to packet to our callback
-            // init should also register the packet reception callback. It is NOT ISR safe.
-            // deinit should unregister the callback so as not to hold a dangling reference to the node object
-            { type.init(callback, ctx) };
-            { type.deinit() };
-            // Transfer data over the physical layer.
-            { type.transmit(packet) };
-        };
+    concept transport = requires(
+        T& type, std::span<const uint8_t> packet, void (*callback)(void*, std::span<const uint8_t>), void* ctx) {
+        // init initializes necessary state used by the transport object and deinit tears them down
+        // Since reception is an inherently asynchronous event, we register a callback that gets
+        // called when a packet is received, and the app passes a span to packet to our callback
+        // init should also register the packet reception callback. It is NOT ISR safe.
+        // deinit should unregister the callback so as not to hold a dangling reference to the node object
+        { type.init(callback, ctx) };
+        { type.deinit() };
+        // Transfer data over the physical layer.
+        { type.transmit(packet) };
+    };
 
     template<class T>
     concept timer = requires(T&                         type,
@@ -145,23 +145,28 @@ namespace bhop::platform {
                               const types::x25519_key_t& ikm,
                               types::sha256_hkdf_t&      hkdf_output) {
         // Hash data with SHA256
-        { T::hash(data, digest) };
+        { T::hash(data, digest, salt) };
         // Expand the X25519 shared secret into the data to serve as the session keys
         { T::hkdf(salt, info, ikm, hkdf_output) };
     };
 
-    // Used so systems with 32 bit system ticks don't promote to uint64_t
+    // Used so systems with 32 bit system ticks don't implicitly promote to uint64_t
     template<class T>
     concept tick = std::same_as<T, uint32_t> || std::same_as<T, uint64_t>;
 
     template<class T>
-    concept system = requires(std::span<uint8_t> src) {
+    concept system = requires(std::span<uint8_t> src, const void* ptr1, const void* ptr2) {
         typename T::tick_type_t;
         requires tick<typename T::tick_type_t>;
         // Get the value of the system tick in milliseconds
         { T::now_ms() } -> std::same_as<typename T::tick_type_t>;
-        // Wipe a memory region to 0s securely. NOTE: Do NOT use memset from the stdlib
+        // Wipe a memory region to 0s securely.
+        // NOTE: Do NOT use memset from the stdlib
         { T::secure_memset(src) };
+        // Does a constant time memcmp between two equal size buffers
+        // Return true if both regions are byte identical
+        // NOTE: Do NOT use memcmp from the stdlib
+        { T::constant_time_memcmp(ptr1, ptr2) } -> std::same_as<bool>;
     };
 
 } // namespace bhop::platform

@@ -18,9 +18,6 @@ namespace bhop::constants {
     constexpr inline uint32_t         BRIDGEHOP_VERSION     = 1;
     constexpr inline std::string_view BRIDGEHOP_VERSION_STR = "v0.6.0";
 
-    // The constant used by BridgeHop for message acknowledgements
-    constexpr inline uint8_t BRIDGEHOP_CONSTANT = 0xA5;
-
     // Bit positions of the various fields in the hop count field of the packet header
     constexpr inline uint32_t HOP_COUNT_BIT_POS  = 0;
     constexpr inline uint32_t HOP_COUNT_BIT_MASK = 0b1111;
@@ -42,20 +39,21 @@ namespace bhop::constants {
                   std::numeric_limits<uint8_t>::max());
 
     // Sizes of the different packet types
-    constexpr inline uint32_t HEADER_PACKET_SIZE      = 43;
+    constexpr inline uint32_t HEADER_PACKET_SIZE      = 10;
     constexpr inline uint32_t HANDSHAKE_PACKET_SIZE   = 136;
-    constexpr inline uint32_t DATA_PACKET_SIZE        = 18;
-    constexpr inline uint32_t MESSAGE_ACK_PACKET_SIZE = 17;
-    constexpr inline uint32_t CLOSE_PACKET_SIZE       = 17;
+    constexpr inline uint32_t DATA_PACKET_SIZE        = 20;
+    constexpr inline uint32_t MESSAGE_ACK_PACKET_SIZE = 36;
+    constexpr inline uint32_t CLOSE_PACKET_SIZE       = 21;
 
     constexpr inline uint32_t HANDSHAKE_FULL_PACKET_SIZE   = HEADER_PACKET_SIZE + HANDSHAKE_PACKET_SIZE;
     constexpr inline uint32_t DATA_PACKET_METADATA_SIZE    = HEADER_PACKET_SIZE + DATA_PACKET_SIZE;
     constexpr inline uint32_t MESSAGE_ACK_FULL_PACKET_SIZE = HEADER_PACKET_SIZE + MESSAGE_ACK_PACKET_SIZE;
     constexpr inline uint32_t CLOSE_FULL_PACKET_SIZE       = HEADER_PACKET_SIZE + CLOSE_PACKET_SIZE;
 
-    // Sizes of the IDs for a node and a packet
-    constexpr inline uint32_t PACKET_ID_LEN_BYTES = 8;
-    constexpr inline uint32_t NODE_ID_LEN_BYTES   = 16;
+    // Sizes of the IDs for a node and a packet and length of the ID of a node that gets relayed (the prefix)
+    constexpr inline uint32_t PACKET_ID_LEN_BYTES      = 8;
+    constexpr inline uint32_t NODE_ID_LEN_BYTES        = 12;
+    constexpr inline uint32_t NODE_ID_PREFIX_LEN_BYTES = 4;
 
     // Sizes of the AES parameters (AES-128-CCM) and the output from the HKDF
     constexpr inline uint32_t AES_KEY_LEN_BYTES      = 128 / 8;
@@ -68,6 +66,13 @@ namespace bhop::constants {
     constexpr inline uint32_t Ed25519_SEED_LEN_BYTES           = 32;
     constexpr inline uint32_t Ed25519_KEY_LEN_BYTES            = 32;
     constexpr inline uint32_t Ed25519_SIGNATURE_HALF_LEN_BYTES = 32;
+
+    // Each node, at first boot, starts with a handshake counter of this value
+    constexpr inline uint32_t DEVICE_STARTING_HANDSHAKE_COUNTER = 1;
+    constexpr inline uint32_t MINIMUM_PACKET_SIZE               = 2;
+
+    // Size of the sliding window used in open sessions
+    constexpr inline uint32_t SLIDING_WINDOW_SIZE_BITS = 64;
 
 
 } // namespace bhop::constants
