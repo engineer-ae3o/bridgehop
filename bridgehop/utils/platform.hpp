@@ -155,13 +155,18 @@ namespace bhop::platform {
     concept tick = std::same_as<T, uint32_t> || std::same_as<T, uint64_t>;
 
     template<class T>
-    concept system = requires(std::span<uint8_t> src) {
+    concept system = requires(std::span<uint8_t> src, const void* ptr1, const void* ptr2) {
         typename T::tick_type_t;
         requires tick<typename T::tick_type_t>;
         // Get the value of the system tick in milliseconds
         { T::now_ms() } -> std::same_as<typename T::tick_type_t>;
-        // Wipe a memory region to 0s securely. NOTE: Do NOT use memset from the stdlib
+        // Wipe a memory region to 0s securely.
+        // NOTE: Do NOT use memset from the stdlib
         { T::secure_memset(src) };
+        // Does a constant time memcmp between two equal size buffers
+        // Return true if both regions are byte identical
+        // NOTE: Do NOT use memcmp from the stdlib
+        { T::constant_time_memcmp(ptr1, ptr2) } -> std::same_as<bool>;
     };
 
 } // namespace bhop::platform

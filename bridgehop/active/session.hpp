@@ -86,6 +86,7 @@ namespace bhop::active {
             }
         }
 
+        // Closes an open or pending session with the given peer
         types::error_t close(const types::node_id_t& peer) {
             const auto session_id = get_peer_session_id(peer);
             if (session_id == std::nullopt) {
@@ -137,6 +138,7 @@ namespace bhop::active {
             }
         }
 
+        // Send a message to a peer. Opens a session if none exists with the peer
         types::error_t send(const types::node_id_t& peer, std::span<const uint8_t> message) {
             if (message.size() == 0 || message.size() > config::MAX_MESSAGE_SIZE_BYTES) {
                 return types::error_t::ERR_MESSAGE_TOO_LARGE;
@@ -181,9 +183,7 @@ namespace bhop::active {
             }
 
             // Check if we are the target of the packet
-            if (std::memcmp(&header->target_id_prefix,
-                            m_device_identity.node_id.data(),
-                            sizeof(header->target_id_prefix)) != 0) {
+            if (!system_t::constant_time_memcmp(header->target_id_prefix.data(), m_device_identity.node_id.data())) {
                 // The target ID prefix does not match ours. Relay
                 return false;
             }
@@ -227,6 +227,7 @@ namespace bhop::active {
             return true;
         }
 
+        // Closes all open session, regardless of their state with us
         void close_all() {
             for (const auto& session : m_sessions) {
                 if (session.state != state_t::NONE) {
@@ -236,7 +237,7 @@ namespace bhop::active {
         }
 
     private:
-        // References to data used by the active node
+        // References to data owned by the active node class and needed by us
         file_storage_t<filesystem_t>&                           m_file_storage;
         config_file_t&                                          m_device_identity;
         node_timer_t<mutex_t, timers_t, transport_t, true>&     m_node_timer;
@@ -267,7 +268,7 @@ namespace bhop::active {
             state_t state{};
             // Time of last valid activity
             tick_type_t timestamp{};
-            std::size_t session_id{};
+            sid_t       session_id{};
             // ID of the node we have this session with
             types::node_id_t peer_id{};
             // Session direction specific data. Allows for bidirectional traffic
@@ -294,7 +295,7 @@ namespace bhop::active {
 
         // Returns our state in a session with the given peer
         state_t get_session_state_with(const types::node_id_t& peer) const {
-            auto sid = get_peer_session_id(peer);
+            const auto sid = get_peer_session_id(peer);
             if (sid == std::nullopt) {
                 return state_t::NONE;
             }
@@ -303,12 +304,17 @@ namespace bhop::active {
 
         // Searches for any available session slot. If none, evicts
         // the session with the oldest event and get its session ID
-        [[nodiscard]] sid_t get_free_session_id() {
+        [[nodiscard]] sid_t get_new_session_id() {
             // Scan for the first free session slot and get its ID
-            sid_t oldest_sid = 0;
+            sid_t       oldest_sid       = 0;
+            tick_type_t oldest_timestamp = m_sessions[oldest_sid].timestamp;
+            const auto  now_ms           = system_t::now_ms();
             for (sid_t sid = 0; sid < config::MAX_ACTIVE_SESSIONS; sid++) {
                 if (m_sessions[sid].state == state_t::NONE) {
                     return sid;
+                }
+                if ((now_ms - m_sessions[sid].timestamp) > (now_ms - m_sessions[oldest_sid].timestamp)) {
+                    oldest_sid = sid;
                 }
             }
             // No free slots. Evict the oldest session and use it as the new session ID
@@ -318,19 +324,24 @@ namespace bhop::active {
 
         // Process a packet sent to us
         void process_packet(std::span<const uint8_t> packet) {
+            // TODO: Further process the packet
             (void)packet;
             (void)m_sessions;
         }
 
         // Opens a session with a peer and leaves its state at the pending state
         void open_session(const types::node_id_t peer) {
-            const sid_t new_sid = get_free_session_id();
+            // Get a session ID to use for this peer
+            const sid_t sid = get_new_session_id();
+
+            // TODO: Send handshake packet
             (void)peer;
-            (void)new_sid;
+            (void)sid;
         }
 
         // Closes a session with its session ID
         void close_session(sid_t sid, types::close_reason_t reason = types::close_reason_t::CLOSED_BY_USER) {
+            // TODO: Send close packet
             (void)sid;
             (void)reason;
         }

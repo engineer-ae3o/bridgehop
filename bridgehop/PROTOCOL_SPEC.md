@@ -468,16 +468,16 @@ Unconfirmed does not mean not delivered. The message may have arrived with every
 |---|---|
 | Transport | Sends a packet. Received packets are passed to the library with optional signal information. Reports the size of the received packet. MUST deliver only packets that passed the radio's own integrity check (the CRC). |
 | Clock | Returns a steadily increasing time in milliseconds |
-| Scheduler | Runs a callback after a delay with the option to cancel a callback |
+| Timer | Runs a callback after a delay with the option to cancel the callback |
 | Random numbers | Fills a buffer with secure random bytes |
-| Crypto | SHA256, HKDF-SHA256, Ed25519 (public key from seed, sign, verify), X25519 (make key, agree), AES-128-CCM (seal, open), memory wipe |
+| Crypto | SHA256, HKDF-SHA256, Ed25519 (public key from seed, sign, verify), X25519 (make key, agree), AES-128-CCM (seal, open), memory wipe and constant time memory compare |
 | Mutual exclusion | Keeps the library's state safe from concurrent access. Packets, timers and application calls can all arrive at any time. |
-| Identity and contacts | Loads and saves the seed. Looks up a contact by full ID, or by ID prefix (which can return more than one contact). Reads and writes the last handshake counter seen from a contact. Reads and writes this device's handshake counter. |
+| Filesystem | Creates, read and write access into necessary files on the device. |
 | Event sink | Receives: message received, session opened, session closed (with reason), send result for a message by its local identifier (confirmed, unconfirmed) |
 
 Packet size: all devices in a network MUST agree beforehand on the largest packet size (MTU) of the transport. The protocol has no way to negotiate it. A node cannot relay a packet larger than its own MTU, and the largest message a node can send is its MTU minus 30 bytes.
 
-Received packets MUST be passed to the library from a thread context, not from an interrupt handler, because handling a packet involves several checks and cryptographic work. If the underlying transport signals reception from an interrupt, the platform defers to a thread first and calls the library from there. The library has no scheduler of its own for this.
+Received packets MUST be passed to the library from a thread context, not from an interrupt handler, because handling a packet involves several checks and cryptographic work. If the underlying transport signals reception from an interrupt, the platform should defer to a thread first and then call the library from there. The library has no scheduler of its own for this.
 
 Settings chosen at build or start: node role, starting hop count, cache size, relay delay, confirmation copies and gap, all timeouts, maximum sessions, maximum contacts, maximum messages waiting for confirmation (per session).
 
