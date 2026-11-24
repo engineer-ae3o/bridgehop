@@ -301,7 +301,7 @@ namespace bhop::active {
             return types::error_t::ERR_OK;
         }
 
-        static void on_packet_reception(void* arg, std::span<uint8_t> packet) {
+        static void on_packet_reception(void* arg, std::span<const uint8_t> packet) {
             auto* node = static_cast<node_t*>(arg);
             if (!node->m_is_initialized || packet.size() < constants::MINIMUM_PACKET_SIZE ||
                 packet.size() > config::TRANSPORT_MTU_BYTES) {

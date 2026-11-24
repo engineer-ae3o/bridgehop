@@ -55,7 +55,7 @@ namespace bhop::platform {
         // equal to MAX_ACTIVE_SESSIONS + MAX_PENDING_PACKETS_TO_RELAY (utils/config.hpp)
         { type.create_start_timer(callback, ctx, timeout_ms) } -> std::same_as<typename T::timer_handle_t>;
         // Cancels and deletes an already created callback with its ID
-        { type.cancel_callback(timer) };
+        { type.delete_timer(timer) };
     };
 
     template<class T>
@@ -139,15 +139,15 @@ namespace bhop::platform {
 
     template<class T>
     concept sha256 = requires(std::span<const uint8_t>   data,
-                              types::sha256_digest_t&    digest,
                               std::span<const uint8_t>   salt,
-                              std::span<const uint8_t>   info,
+                              types::sha256_digest_t&    digest,
                               const types::x25519_key_t& ikm,
+                              std::span<const uint8_t>   info,
                               types::sha256_hkdf_t&      hkdf_output) {
         // Hash data with SHA256
-        { T::hash(data, digest, salt) };
+        { T::hash(data, salt, digest) };
         // Expand the X25519 shared secret into the data to serve as the session keys
-        { T::hkdf(salt, info, ikm, hkdf_output) };
+        { T::hkdf(ikm, info, salt, hkdf_output) };
     };
 
     // Used so systems with 32 bit system ticks don't implicitly promote to uint64_t

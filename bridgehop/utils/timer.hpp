@@ -47,7 +47,7 @@ namespace bhop {
                 if (slot.timer == std::nullopt) {
                     // Copy the packet into our local storage, get a pointer to its header and decrement the hop count
                     std::memcpy(slot.packet.data(), packet.data(), packet.size());
-                    auto* header = packet::get_header_of(slot.packet);
+                    auto* header = packet::get_header_of({slot.packet.data(), slot.packet.size()});
                     header->hop_count--;
                     // Get the packet's size and start the relay timer
                     slot.packet_size = packet.size();
@@ -63,14 +63,14 @@ namespace bhop {
             if constexpr (is_active_node) {
                 for (auto& timer : m_session_timers) {
                     if (timer.has_value()) {
-                        m_timer.cancel_callback(timer.value());
+                        m_timer.delete_timer(timer.value());
                         timer = std::nullopt;
                     }
                 }
             }
             for (auto& slot : m_pending_packets) {
                 if (slot.timer.has_value()) {
-                    m_timer.cancel_callback(slot.timer.value());
+                    m_timer.delete_timer(slot.timer.value());
                     slot.timer = std::nullopt;
                 }
             }
@@ -90,7 +90,7 @@ namespace bhop {
         {
             auto& session_timer = m_session_timers.at(session_id);
             if (session_timer.has_value()) {
-                m_timer.cancel_callback(session_timer.value());
+                m_timer.delete_timer(session_timer.value());
                 session_timer = std::nullopt;
             }
         }

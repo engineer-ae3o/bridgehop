@@ -33,9 +33,6 @@ namespace bhop::active {
     public:
         using tick_type_t = typename system_t::tick_type_t;
 
-        // Session ID
-        using sid_t = std::size_t;
-
         enum class [[nodiscard]] state_t : uint8_t {
             NONE,
             PENDING,
@@ -84,6 +81,8 @@ namespace bhop::active {
                     // Session already exists in the established state with the peer
                     return types::error_t::ERR_SESSION_ALREADY_EXIST_WITH_PEER;
             }
+
+            return types::error_t::ERR_OK;
         }
 
         // Closes an open or pending session with the given peer
@@ -136,6 +135,8 @@ namespace bhop::active {
                     close_session(sid);
                     return types::error_t::ERR_OK;
             }
+
+            return types::error_t::ERR_OK;
         }
 
         // Send a message to a peer. Opens a session if none exists with the peer
@@ -203,28 +204,30 @@ namespace bhop::active {
                     if (packet.size() <= constants::DATA_PACKET_METADATA_SIZE) {
                         return false;
                     }
+                    break;
                 case HANDSHAKE_INITIATE:
                     [[fallthrough]];
                 case HANDSHAKE_RESPOND:
                     if (packet.size() != constants::HANDSHAKE_FULL_PACKET_SIZE) {
                         return false;
                     }
+                    break;
                 case MESSAGE_ACK:
                     if (packet.size() != constants::MESSAGE_ACK_FULL_PACKET_SIZE) {
                         return false;
                     }
+                    break;
                 case CLOSE:
                     if (packet.size() != constants::CLOSE_FULL_PACKET_SIZE) {
                         return false;
                     }
+                    break;
                 default:
                     return false;
             }
 
             // All checks passed. We can now process the packet
-            process_packet(packet);
-
-            return true;
+            return process_packet(packet);
         }
 
         // Closes all open session, regardless of their state with us
@@ -243,41 +246,68 @@ namespace bhop::active {
         node_timer_t<mutex_t, timers_t, transport_t, true>&     m_node_timer;
         config_t<transport_t, filesystem_t, timers_t, mutex_t>& m_config;
 
-        struct direction_data_t {
+        // Holds keys before a session has been established
+        struct before_session_keys_t {};
+
+        // Holds keys and IVs after a session has been established
+        struct after_session_keys_t {
             // Session key and IV data for transfers/reception
-            types::aes_nonce_t session_iv{};
-            types::aes_key_t   session_key{};
-            // Session counter
-            uint32_t session_counter{};
-            // When transferring, this buffer is:
-            // It holds the ciphertext of the message to be chunked and transmitted
-            // When receiving, this buffer is:
-            // This holds the received ciphertext chunks from our peer. After all chunks have
-            // been received and reassembled, this holds the final message as plaintext after
-            // the final message has been decrypted. The application should copy this data to
-            // avoid a race since new chunks could start arriving immediately.
+            types::aes_nonce_t send_iv{};
+            types::aes_key_t   send_key{};
+            types::aes_nonce_t receive_iv{};
+            types::aes_key_t   receive_key{};
+        };
+
+        using session_keys_t = std::variant<before_session_keys_t, after_session_keys_t>;
+
+        struct normal_session_t {
+            // State of this session
+            state_t state{};
+            // Whether we initiaited the handshake for this session
+            bool           is_initiator{};
+            session_keys_t keys{};
+            // Send counter
+            uint32_t send_counter{constants::SEND_COUNTER_STARTING_VALUE};
+            // Time of last valid activity
+            tick_type_t timestamp{};
+            // 64 bit receive sliding window
+            uint64_t sliding_window{};
+        };
+
+        struct tentative_session_t {
+            // Whether we initiaited the handshake for this session
+            bool           is_initiator{};
+            session_keys_t keys{};
+            // Time of last valid activity
+            tick_type_t timestamp{};
+            // 64 bit receive sliding window
+            uint64_t sliding_window{};
+        };
+
+        struct buffer_t {
+            // Stores a full received message
             std::array<uint8_t, config::MAX_MESSAGE_SIZE_BYTES> buffer{};
             // Amount of the buffer used (size of the message) in bytes
-            uint32_t message_size{};
+            uint8_t message_size{};
         };
 
         struct session_data_t {
-            // Whether we initiaited the handshake for this session
-            bool is_initiator{};
-            // State of this session as we progress
-            state_t state{};
-            // Time of last valid activity
-            tick_type_t timestamp{};
-            sid_t       session_id{};
-            // ID of the node we have this session with
-            types::node_id_t peer_id{};
-            // Session direction specific data. Allows for bidirectional traffic
-            direction_data_t transfer{};
-            direction_data_t receive{};
-
             // When this flag is set,
             // NOTE: It is only checked
             bool request_session_close{};
+
+            // ID of the node we have this session with
+            types::node_id_t peer_id{};
+
+            // The different session data
+            normal_session_t    normal{};
+            tentative_session_t tentative{};
+
+            // Holds one full received message
+            buffer_t recv{};
+
+            // Table of pending sent messages
+            std::array<buffer_t, config::MAX_MESSAGES_SEND_ALLOWED> sent_messages;
         };
 
         std::array<session_data_t, config::MAX_ACTIVE_SESSIONS> m_sessions{};
@@ -306,9 +336,8 @@ namespace bhop::active {
         // the session with the oldest event and get its session ID
         [[nodiscard]] sid_t get_new_session_id() {
             // Scan for the first free session slot and get its ID
-            sid_t       oldest_sid       = 0;
-            tick_type_t oldest_timestamp = m_sessions[oldest_sid].timestamp;
-            const auto  now_ms           = system_t::now_ms();
+            sid_t      oldest_sid = 0;
+            const auto now_ms     = system_t::now_ms();
             for (sid_t sid = 0; sid < config::MAX_ACTIVE_SESSIONS; sid++) {
                 if (m_sessions[sid].state == state_t::NONE) {
                     return sid;
@@ -323,10 +352,11 @@ namespace bhop::active {
         }
 
         // Process a packet sent to us
-        void process_packet(std::span<const uint8_t> packet) {
+        [[nodiscard]] bool process_packet(std::span<const uint8_t> packet) {
             // TODO: Further process the packet
             (void)packet;
             (void)m_sessions;
+            return true;
         }
 
         // Opens a session with a peer and leaves its state at the pending state

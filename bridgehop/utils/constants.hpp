@@ -41,9 +41,9 @@ namespace bhop::constants {
     // Sizes of the different packet types
     constexpr inline uint32_t HEADER_PACKET_SIZE      = 10;
     constexpr inline uint32_t HANDSHAKE_PACKET_SIZE   = 136;
-    constexpr inline uint32_t DATA_PACKET_SIZE        = 20;
-    constexpr inline uint32_t MESSAGE_ACK_PACKET_SIZE = 36;
-    constexpr inline uint32_t CLOSE_PACKET_SIZE       = 21;
+    constexpr inline uint32_t DATA_PACKET_SIZE        = 12;
+    constexpr inline uint32_t MESSAGE_ACK_PACKET_SIZE = 20;
+    constexpr inline uint32_t CLOSE_PACKET_SIZE       = 13;
 
     constexpr inline uint32_t HANDSHAKE_FULL_PACKET_SIZE   = HEADER_PACKET_SIZE + HANDSHAKE_PACKET_SIZE;
     constexpr inline uint32_t DATA_PACKET_METADATA_SIZE    = HEADER_PACKET_SIZE + DATA_PACKET_SIZE;
@@ -58,7 +58,7 @@ namespace bhop::constants {
     // Sizes of the AES parameters (AES-128-CCM) and the output from the HKDF
     constexpr inline uint32_t AES_KEY_LEN_BYTES      = 128 / 8;
     constexpr inline uint32_t AES_NONCE_LEN_BYTES    = 12;
-    constexpr inline uint32_t AES_AUTH_TAG_LEN_BYTES = 16;
+    constexpr inline uint32_t AES_AUTH_TAG_LEN_BYTES = 8;
     constexpr inline uint32_t HKDF_OUTPUT_LEN_BYTES  = (AES_KEY_LEN_BYTES * 2) + (AES_NONCE_LEN_BYTES * 2);
 
     // Assymetric crypto keys and signature sizes. Covers the public and private keys
@@ -71,8 +71,9 @@ namespace bhop::constants {
     constexpr inline uint32_t DEVICE_STARTING_HANDSHAKE_COUNTER = 1;
     constexpr inline uint32_t MINIMUM_PACKET_SIZE               = 2;
 
-    // Size of the sliding window used in open sessions
-    constexpr inline uint32_t SLIDING_WINDOW_SIZE_BITS = 64;
+    // Size of the sliding window used in open sessions and starting value of the send counter in sessions
+    constexpr inline uint32_t SLIDING_WINDOW_SIZE_BITS    = 64;
+    constexpr inline uint32_t SEND_COUNTER_STARTING_VALUE = 1;
 
 
 } // namespace bhop::constants

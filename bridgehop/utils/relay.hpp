@@ -37,7 +37,7 @@ namespace bhop::utils {
         constexpr uint32_t size_to_skip = sizeof(uint8_t);
 
         types::sha256_digest_t digest;
-        sha256_t::hash(packet.subspan(size_to_skip), digest);
+        sha256_t::hash(packet.subspan(size_to_skip), {}, digest); // No salt yet
 
         // The packet ID is the first 8 bytes of the SHA256 of the entire payload excluding the hop count byte
         types::packet_id_t derived_packet_id;
@@ -96,7 +96,7 @@ namespace bhop::utils {
             // Remove from our dedupe cache and drop.
             // Derive its packet ID so it can be dropped.
             types::sha256_digest_t digest;
-            sha256_t::hash(packet.subspan(sizeof(uint8_t)), digest);
+            sha256_t::hash(packet.subspan(sizeof(uint8_t)), {}, digest); // No salt yet
 
             types::packet_id_t derived_packet_id;
             std::memcpy(derived_packet_id.data(), digest.data(), derived_packet_id.size());
