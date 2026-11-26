@@ -25,8 +25,8 @@ namespace bhop::config {
 
     // Maxmimum active (open) sessions at any given point and maxmimum
     // messages that can be sent before receiving an ACK for any of the messages
-    constexpr inline uint32_t MAX_ACTIVE_SESSIONS       = 16;
-    constexpr inline uint32_t MAX_MESSAGES_SEND_ALLOWED = 16;
+    constexpr inline uint32_t MAX_ACTIVE_SESSIONS       = 8;
+    constexpr inline uint32_t MAX_MESSAGES_SEND_ALLOWED = 4;
 
     // The maximum message size allowed
     constexpr inline uint32_t MAX_MESSAGE_SIZE_BYTES = TRANSPORT_MTU_BYTES - constants::DATA_PACKET_METADATA_SIZE;

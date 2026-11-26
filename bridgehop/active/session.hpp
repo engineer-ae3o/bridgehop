@@ -12,9 +12,10 @@
 
 #include <span>
 #include <array>
+#include <utility>
 #include <cstdint>
-#include <cstring>
 #include <optional>
+#include <expected>
 
 
 namespace bhop::active {
@@ -140,9 +141,11 @@ namespace bhop::active {
         }
 
         // Send a message to a peer. Opens a session if none exists with the peer
-        types::error_t send(const types::node_id_t& peer, std::span<const uint8_t> message) {
+        // Returns the ID of the sent message while it pends for a message ack
+        [[nodiscard]] std::expected<mid_t, types::error_t> send(const types::node_id_t&  peer,
+                                                                std::span<const uint8_t> message) {
             if (message.size() == 0 || message.size() > config::MAX_MESSAGE_SIZE_BYTES) {
-                return types::error_t::ERR_MESSAGE_TOO_LARGE;
+                return std::unexpected(types::error_t::ERR_MESSAGE_TOO_LARGE);
             }
 
             switch (get_session_state_with(peer)) {
@@ -155,7 +158,7 @@ namespace bhop::active {
                 case state_t::PENDING:
                     // The event sink will let the application know when the session gets established
                     // or it fails so the application can retry to open a session or recall this function
-                    return types::error_t::ERR_SESSION_PENDING;
+                    return std::unexpected(types::error_t::ERR_SESSION_PENDING);
                 case state_t::ESTABLISHED:
                     // Nothing to do here. Session already established
                     break;
@@ -165,7 +168,7 @@ namespace bhop::active {
             (void)message;
             (void)m_sessions;
 
-            return types::error_t::ERR_OK;
+            return {};
         }
 
         // Return true if packet was processed by us. false if the packet is to be relayed
@@ -258,8 +261,10 @@ namespace bhop::active {
             types::aes_key_t   receive_key{};
         };
 
+        // The session state determines how to use this
         using session_keys_t = std::variant<before_session_keys_t, after_session_keys_t>;
 
+        // Regular session data
         struct normal_session_t {
             // State of this session
             state_t state{};
@@ -267,14 +272,17 @@ namespace bhop::active {
             bool           is_initiator{};
             session_keys_t keys{};
             // Send counter
-            uint32_t send_counter{constants::SEND_COUNTER_STARTING_VALUE};
+            uint32_t send_counter{};
             // Time of last valid activity
             tick_type_t timestamp{};
             // 64 bit receive sliding window
             uint64_t sliding_window{};
         };
 
+        // A tentative session before being promoted to an established session
         struct tentative_session_t {
+            // Whether the session has a tentative session
+            bool has_tentative_session{};
             // Whether we initiaited the handshake for this session
             bool           is_initiator{};
             session_keys_t keys{};
@@ -284,30 +292,35 @@ namespace bhop::active {
             uint64_t sliding_window{};
         };
 
+        // Buffer for holding received or sent messages
         struct buffer_t {
             // Stores a full received message
             std::array<uint8_t, config::MAX_MESSAGE_SIZE_BYTES> buffer{};
             // Amount of the buffer used (size of the message) in bytes
-            uint8_t message_size{};
+            uint8_t size{};
         };
 
+        // Complete data needed for a session
         struct session_data_t {
-            // When this flag is set,
-            // NOTE: It is only checked
+            // When this flag is set, the peer is sent a close packet
+            // immediately after receiving their handshake response
+            // It is only checked when we receive our peer's response handshake
             bool request_session_close{};
 
             // ID of the node we have this session with
             types::node_id_t peer_id{};
 
-            // The different session data
-            normal_session_t    normal{};
-            tentative_session_t tentative{};
-
-            // Holds one full received message
-            buffer_t recv{};
+            // Holds one full received message per time
+            buffer_t recv_message{};
 
             // Table of pending sent messages
-            std::array<buffer_t, config::MAX_MESSAGES_SEND_ALLOWED> sent_messages;
+            std::array<buffer_t, config::MAX_MESSAGES_SEND_ALLOWED> sent_messages{};
+            // Tracks which of the sent messages buffer has been used and stores its auth tag
+            std::array<std::pair<types::aes_auth_tag_t, bool>, config::MAX_MESSAGES_SEND_ALLOWED> used_sent_msgs{};
+
+            // Session data for normat and tentative sessions
+            normal_session_t    normal{};
+            tentative_session_t tentative{};
         };
 
         std::array<session_data_t, config::MAX_ACTIVE_SESSIONS> m_sessions{};
@@ -374,6 +387,9 @@ namespace bhop::active {
             // TODO: Send close packet
             (void)sid;
             (void)reason;
+
+            // Erase all state about this session
+            system_t::secure_memset(utils::get_byte_span(m_sessions[sid]));
         }
     };
 

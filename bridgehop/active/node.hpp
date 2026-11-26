@@ -127,16 +127,17 @@ namespace bhop::active {
             return m_sessions.close(peer);
         }
 
-        // Send a message to a peer. If a connection does not exist with a peer,
-        // it tries to open a session before sending the message.
-        types::error_t send(const types::node_id_t& peer, std::span<const uint8_t> msg) {
+        // Send a message to a peer. Opens a session if none exists with the peer
+        // Returns the ID of the sent message while it pends for a message ack
+        [[nodiscard]] std::expected<mid_t, types::error_t> send(const types::node_id_t&  peer,
+                                                                std::span<const uint8_t> msg) {
             if (!m_is_initialized) [[unlikely]] {
-                return types::error_t::ERR_INVALID_STATE;
+                return std::unexpected(types::error_t::ERR_INVALID_STATE);
             }
 
             utils::scoped_lock_t lock(m_config.mutex);
             if (!m_storage.is_contact_stored(peer)) [[unlikely]] {
-                return types::error_t::ERR_CONTACT_NOT_EXIST;
+                return std::unexpected(types::error_t::ERR_CONTACT_NOT_EXIST);
             }
 
             return m_sessions.send(peer, msg);
