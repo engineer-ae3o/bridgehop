@@ -5,8 +5,10 @@
 #include "utils/packet.hpp"
 #include "utils/config.hpp"
 
+#include <new>
 #include <span>
 #include <array>
+#include <memory>
 #include <variant>
 #include <cstring>
 #include <cstddef>
@@ -43,18 +45,29 @@ namespace bhop {
             if (packet.size() > config::TRANSPORT_MTU_BYTES) {
                 return false;
             }
+
             for (auto& slot : m_pending_packets) {
                 if (slot.timer == std::nullopt) {
                     // Copy the packet into our local storage, get a pointer to its header and decrement the hop count
                     std::memcpy(slot.packet.data(), packet.data(), packet.size());
-                    auto* header = packet::get_header_of({slot.packet.data(), slot.packet.size()});
+
+                    // Derive the packet's ID and decrement the hop count
+                    // For whatever reason, GCC treats calls to packet::get_header_of(...) as ambiguous
+#if defined(__cpp_lib_start_lifetime_as)
+                    packet::header_t* header = std::start_lifetime_as<packet::header_t>(slot.packet.data());
                     header->hop_count--;
+#else
+                    packet::header_t* header = std::launder(reinterpret_cast<header_t*>(slot.packet.data()));
+                    header->hop_count--;
+#endif
+
                     // Get the packet's size and start the relay timer
                     slot.packet_size = packet.size();
                     slot.timer       = m_timer.create_start_timer(packet_relay_callback, this, timeout_ms);
                     return true;
                 }
             }
+
             return false;
         }
 

@@ -12,7 +12,7 @@
 
 #include <span>
 #include <array>
-#include <tuple>
+#include <utility>
 #include <cstdint>
 #include <optional>
 #include <expected>
@@ -40,11 +40,11 @@ namespace bhop::active {
             ESTABLISHED,
         };
 
-        session_t(file_storage_t<filesystem_t>&                           file_storage,
-                  config_file_t&                                          device_identity,
+        session_t(config_file_t&                                          device_identity,
+                  file_storage_t<filesystem_t>&                           file_storage,
                   node_timer_t<mutex_t, timers_t, transport_t, true>&     node_timer,
                   config_t<transport_t, filesystem_t, timers_t, mutex_t>& config)
-            : m_file_storage(file_storage), m_device_identity(device_identity), m_node_timer(node_timer),
+            : m_device_identity(device_identity), m_file_storage(file_storage), m_node_timer(node_timer),
               m_config(config) {
         }
 
@@ -65,7 +65,7 @@ namespace bhop::active {
             }
 
             const auto sid = session_id.value();
-            switch (m_sessions[sid].state) {
+            switch (m_sessions[sid].normal.state) {
                 case state_t::NONE:
                     // Already handled above. Unreachable
                     __builtin_unreachable();
@@ -95,7 +95,7 @@ namespace bhop::active {
             }
 
             const auto sid = session_id.value();
-            switch (m_sessions[sid].state) {
+            switch (m_sessions[sid].normal.state) {
                 case state_t::NONE:
                     // Already handled above. Unreachable
                     __builtin_unreachable();
@@ -104,7 +104,7 @@ namespace bhop::active {
                 case state_t::PENDING:
                     // The session is pending. Our action depends on
                     // whether we initiated the session or not
-                    if (m_sessions[sid].is_initiator) {
+                    if (m_sessions[sid].normal.is_initiator) {
                         // Since we are the initiator and in the pending state, it means
                         // we are still waiting for our peer to send their handshake
                         // response to us. The session keys have not been established
@@ -236,7 +236,7 @@ namespace bhop::active {
         // Closes all open session, regardless of their state with us
         void close_all() {
             for (const auto& session : m_sessions) {
-                if (session.state != state_t::NONE) {
+                if (session.normal.state != state_t::NONE) {
                     (void)close(session.peer_id);
                 }
             }
@@ -244,19 +244,20 @@ namespace bhop::active {
 
     private:
         // References to data owned by the active node class and needed by us
-        file_storage_t<filesystem_t>&                           m_file_storage;
-        config_file_t&                                          m_device_identity;
+        config_file_t&                m_device_identity;
+        file_storage_t<filesystem_t>& m_file_storage;
+
         node_timer_t<mutex_t, timers_t, transport_t, true>&     m_node_timer;
         config_t<transport_t, filesystem_t, timers_t, mutex_t>& m_config;
 
-        // Holds the X25519 key pair used before a session is established
-        struct before_session_keys_t {
+        // The X25519 key pair used in a handshake
+        struct x25519_keys_t {
             types::x25519_key_t private_key{};
             types::x25519_key_t public_key{};
         };
 
-        // Holds the AES-CCM keys and IVs used after a session has been established
-        struct after_session_keys_t {
+        // The AES-CCM keys and IVs used after a session has been established
+        struct aes_keys_t {
             types::aes_nonce_t send_iv{};
             types::aes_key_t   send_key{};
             types::aes_nonce_t receive_iv{};
@@ -264,7 +265,7 @@ namespace bhop::active {
         };
 
         // The session state determines which is active
-        using session_keys_t = std::variant<before_session_keys_t, after_session_keys_t>;
+        using session_keys_t = std::variant<x25519_keys_t, aes_keys_t>;
 
         // Regular session data
         struct normal_session_t {
@@ -275,10 +276,11 @@ namespace bhop::active {
             session_keys_t keys{};
             // Send counter
             uint32_t send_counter{};
+            // 64 bit receive sliding window and highest send counter value received
+            uint32_t higest_send_ctr{};
+            uint64_t sliding_window{};
             // Time of last valid activity
             tick_type_t timestamp{};
-            // 64 bit receive sliding window
-            uint64_t sliding_window{};
         };
 
         // A tentative session before being promoted to an established session
@@ -288,18 +290,11 @@ namespace bhop::active {
             // Whether we initiaited the handshake for this session
             bool           is_initiator{};
             session_keys_t keys{};
+            // 64 bit receive sliding window and highest send counter value received
+            uint32_t higest_send_ctr{};
+            uint64_t sliding_window{};
             // Time of last valid activity
             tick_type_t timestamp{};
-            // 64 bit receive sliding window
-            uint64_t sliding_window{};
-        };
-
-        // Buffer for holding received or sent messages
-        struct buffer_t {
-            // Stores a full received message
-            std::array<uint8_t, config::MAX_MESSAGE_SIZE_BYTES> buffer{};
-            // Amount of the buffer used (size of the message) in bytes
-            uint8_t size{};
         };
 
         // Complete data needed for a session
@@ -312,12 +307,13 @@ namespace bhop::active {
             // ID of the node we have this session with
             types::node_id_t peer_id{};
 
-            // Holds one full received message
-            buffer_t recv_message{};
+            // Holds one full received message and its size. Passed to the user event sink when a message is received
+            std::pair<std::array<uint8_t, config::MAX_MESSAGE_SIZE_BYTES>, uint8_t> received_message;
 
-            // Table of pending sent messages (waiting for an ACK), its auth tag and which have been used
-            std::array<std::tuple<buffer_t, types::aes_auth_tag_t, bool>, config::MAX_MESSAGES_SEND_ALLOWED>
-                used_sent_msgs{};
+            // Table of pending sent messages (waiting for an ACK), its auth tag
+            // and which slots have been used. Indexed using the message ID
+            std::array<std::pair<types::aes_auth_tag_t, bool>, config::MAX_MESSAGES_SEND_ALLOWED>
+                pending_sent_messages{};
 
             // Session data for normal and tentative sessions
             normal_session_t    normal{};
@@ -330,7 +326,7 @@ namespace bhop::active {
         // Returns std::nullopt if no established session with the peer
         [[nodiscard]] std::optional<sid_t> get_peer_session_id(const types::node_id_t& peer) const {
             for (sid_t sid = 0; sid < config::MAX_ACTIVE_SESSIONS; sid++) {
-                if ((m_sessions[sid].state != state_t::NONE) && (peer == m_sessions[sid].peer_id)) {
+                if ((m_sessions[sid].normal.state != state_t::NONE) && (peer == m_sessions[sid].peer_id)) {
                     return sid;
                 }
             }
@@ -343,7 +339,7 @@ namespace bhop::active {
             if (sid == std::nullopt) {
                 return state_t::NONE;
             }
-            return m_sessions[sid.value()].state;
+            return m_sessions[sid.value()].normal.state;
         }
 
         // Searches for any available session slot. If none, evicts
@@ -353,10 +349,10 @@ namespace bhop::active {
             sid_t      oldest_sid = 0;
             const auto now_ms     = system_t::now_ms();
             for (sid_t sid = 0; sid < config::MAX_ACTIVE_SESSIONS; sid++) {
-                if (m_sessions[sid].state == state_t::NONE) {
+                if (m_sessions[sid].normal.state == state_t::NONE) {
                     return sid;
                 }
-                if ((now_ms - m_sessions[sid].timestamp) > (now_ms - m_sessions[oldest_sid].timestamp)) {
+                if ((now_ms - m_sessions[sid].normal.timestamp) > (now_ms - m_sessions[oldest_sid].normal.timestamp)) {
                     oldest_sid = sid;
                 }
             }

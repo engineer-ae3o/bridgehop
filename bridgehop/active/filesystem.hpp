@@ -22,7 +22,7 @@ namespace bhop::active {
 
         // Add a contact with its ID
         types::error_t add_contact(const types::node_id_t& node_id) {
-            if (m_storage.is_contact_stored(node_id)) [[unlikely]] {
+            if (is_contact_stored(node_id)) [[unlikely]] {
                 return types::error_t::ERR_CONTACT_ALREADY_EXISTS;
             }
 
@@ -52,7 +52,7 @@ namespace bhop::active {
         // Remove a contact with its ID
         types::error_t delete_contact(const types::node_id_t& node_id) {
             // Scan the header bitmask to determine which bits are set and which correspond to this contact
-            for (auto& byte : m_contacts_header) {
+            for (const auto& byte : m_contacts_header) {
                 while (byte != 0) {
                     (void)node_id;
                 }
@@ -64,7 +64,7 @@ namespace bhop::active {
 
         bool is_contact_stored(const types::node_id_t& node_id) {
             // Scan the header bitmask to determine which bits are set and which correspond to this contact
-            for (auto& byte : m_contacts_header) {
+            for (const auto& byte : m_contacts_header) {
                 while (byte != 0) {
                     (void)node_id;
                 }
@@ -79,7 +79,7 @@ namespace bhop::active {
         uint32_t get_num_contacts_matching_prefix(const types::node_id_prefix_t& node_id_prefix) {
             uint32_t found = 0;
 
-            for (auto& byte : m_contacts_header) {
+            for (const auto& byte : m_contacts_header) {
                 while (byte != 0) {
                     (void)node_id_prefix;
                 }

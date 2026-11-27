@@ -131,7 +131,7 @@ namespace bhop::active {
         }
 
         // Send a message to a peer. Opens a session if none exists with the peer
-        // Returns the ID of the sent message while it pends for a message ack
+        // Returns the ID of the sent message while we wait for a confirmation from the peer
         [[nodiscard]] std::expected<msg_id_t, types::error_t> send(const types::node_id_t&  peer,
                                                                    std::span<const uint8_t> msg) {
             if (!m_is_initialized) [[unlikely]] {
@@ -215,10 +215,6 @@ namespace bhop::active {
         // Random salt generated at init used for packet ID hashing
         std::array<uint8_t, constants::PACKET_ID_SALT_LEN_BYTES> m_packet_id_salt{};
 
-        // Handles all timers and callback registration
-        node_timer_t<mutex_t, timers_t, transport_t, true> m_node_timer{
-            m_config.mutex, m_config.timer, m_config.transport};
-
         // The details of the config file. Read once at boot
         config_file_t m_device_identity{};
 
@@ -227,6 +223,10 @@ namespace bhop::active {
 
         // Abstracts file operations
         file_storage_t<filesystem_t> m_storage{m_config.filesystem, m_contacts_header};
+
+        // Handles all timers and callback registration
+        node_timer_t<mutex_t, timers_t, transport_t, true> m_node_timer{
+            m_config.mutex, m_config.timer, m_config.transport};
 
         // Handles all events related to sessions
         session_t<transport_t,
@@ -239,7 +239,7 @@ namespace bhop::active {
                   rng_t,
                   sha256_t,
                   system_t>
-            m_sessions{m_storage, m_device_identity, m_node_timer, m_config};
+            m_sessions{m_device_identity, m_storage, m_node_timer, m_config};
 
         void cleanup() {
             {
@@ -268,7 +268,7 @@ namespace bhop::active {
 
             // Get the SHA256 of the Ed25519 public key
             types::sha256_digest_t digest{};
-            sha256_t::hash(m_device_identity.ed25519_pub_key, digest);
+            sha256_t::hash(m_device_identity.ed25519_pub_key, {}, digest);
 
             // The device's node ID is the first couple of bytes of the SHA256 of the Ed25519 public key
             std::memcpy(m_device_identity.node_id.data(), digest.data(), m_device_identity.node_id.size());
@@ -294,7 +294,7 @@ namespace bhop::active {
 
             // Get the SHA256 of the Ed25519 public key
             types::sha256_digest_t digest;
-            sha256_t::hash(rederived_ed25519_pub_key, digest);
+            sha256_t::hash(rederived_ed25519_pub_key, {}, digest);
 
             // The device's node ID is the first 16 bytes of the SHA256 of the Ed25519 public key
             types::node_id_t rederived_node_id;
@@ -318,7 +318,8 @@ namespace bhop::active {
             utils::scoped_lock_t lock(node->m_config.mutex);
 
             // Decide whether to drop the packet immediately or further process it
-            if (utils::drop_or_cache_packet<sha256_t>(packet, node->m_cache, node->m_debug_counter)) {
+            if (utils::drop_or_cache_packet<sha256_t>(
+                    packet, node->m_cache, node->m_debug_counter, node->m_packet_id_salt)) {
                 // Packet dropped.
                 return;
             }
@@ -326,7 +327,7 @@ namespace bhop::active {
             // Process the packet further and determine whether its for us or to be relayed still
             if (!node->m_sessions.is_packet_for_us(packet)) {
                 // Retransmit packet since not addressed to us
-                utils::relay_packet<sha256_t, rng_t>(packet, node->m_node_timer, node->m_cache);
+                utils::relay_packet<sha256_t, rng_t>(packet, node->m_node_timer, node->m_cache, node->m_packet_id_salt);
             }
         }
     };
