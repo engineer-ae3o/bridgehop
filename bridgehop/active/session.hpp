@@ -3,6 +3,7 @@
 
 #include "active/filesystem.hpp"
 #include "utils/constants.hpp"
+#include "utils/packet.hpp"
 #include "utils/platform.hpp"
 #include "utils/config.hpp"
 #include "utils/common.hpp"
@@ -10,6 +11,7 @@
 #include "utils/timer.hpp"
 #include "utils/types.hpp"
 
+#include <cstddef>
 #include <span>
 #include <array>
 #include <utility>
@@ -187,7 +189,9 @@ namespace bhop::active {
             }
 
             // Check if we are the target of the packet
-            if (!system_t::constant_time_memcmp(header->target_id_prefix.data(), m_device_identity.node_id.data())) {
+            if (!system_t::constant_time_memcmp(header->target_id_prefix.data(),
+                                                m_device_identity.node_id.data(),
+                                                header->target_id_prefix.size())) {
                 // The target ID prefix does not match ours. Relay
                 return false;
             }
@@ -272,7 +276,8 @@ namespace bhop::active {
             // State of this session
             state_t state{};
             // Whether we initiaited the handshake for this session
-            bool           is_initiator{};
+            bool is_initiator{};
+            // Session keys
             session_keys_t keys{};
             // Send counter
             uint32_t send_counter{};
@@ -288,7 +293,8 @@ namespace bhop::active {
             // Whether the session has a tentative session
             bool has_tentative_session{};
             // Whether we initiaited the handshake for this session
-            bool           is_initiator{};
+            bool is_initiator{};
+            // Session keys
             session_keys_t keys{};
             // 64 bit receive sliding window and highest send counter value received
             uint32_t higest_send_ctr{};
@@ -320,6 +326,7 @@ namespace bhop::active {
             tentative_session_t tentative{};
         };
 
+        // Table of sessions
         std::array<session_data_t, config::MAX_ACTIVE_SESSIONS> m_sessions{};
 
         // Returns the session ID to a session with the given peer.
@@ -386,26 +393,76 @@ namespace bhop::active {
         }
 
         // Opens a session with a peer and leaves its state at the pending state
-        void open_session(const types::node_id_t peer) {
+        void open_session(const types::node_id_t& peer) {
             // Get a session ID to use for this peer
-            const sid_t sid = get_new_session_id();
+            const sid_t     sid     = get_new_session_id();
+            session_data_t& session = m_sessions[sid];
 
-            // TODO: Send handshake packet
-            (void)peer;
-            (void)sid;
+            // Save the peer and set our status
+            session.peer_id             = peer;
+            session.normal.is_initiator = true;
+            session.normal.send_counter = constants::SEND_COUNTER_STARTING_VALUE;
 
-            struct [[__gnu__::__packed__, __gnu__::__may_alias__]] header_t {
-                uint8_t                 hop_count{};        // The 4 bit hop count and the 4 bit reserved space
-                uint8_t                 frame_byte{};       // The protocol version and packet type
-                types::node_id_prefix_t sender_id_prefix{}; // The truncated node ID of the sender
-                types::node_id_prefix_t target_id_prefix{}; // The truncated node ID of the target
+            // Generate our X25519 key pair
+            x25519_keys_t x25519;
+            x25519_t::generate_keys(x25519.public_key, x25519.private_key);
+
+            // Get the data to be signed with our Ed25519 keys
+            const types::signed_initiator_data_t signed_data = {
+                .frame_byte =
+                    (constants::BRIDGEHOP_VERSION << constants::VERSION_BIT_POS) |
+                    (std::to_underlying(packet::type_t::HANDSHAKE_INITIATE) << constants::PACKET_TYPE_BIT_POS),
+                .initiator_id                = m_device_identity.node_id,
+                .responder_id                = peer,
+                .initiator_handshake_counter = m_device_identity.handshake_counter,
+                .initiator_x25519_pub_key    = x25519.public_key,
             };
-            struct [[__gnu__::__packed__, __gnu__::__may_alias__]] handshake_t {
-                uint64_t                   handshake_counter{}; // Sender's handshake counter
-                types::x25519_key_t        x25519_pub_key{};    // Sender's ephemeral ECDH public key
-                types::ed25519_signature_t ed25519_signature{}; // Sender's EdDSA (R, S) signature
-                types::ed25519_key_t       ed25519_pub_key{};   // Sender's long term EdDSA public key
+
+            // Generate our Ed25519 signature
+            types::ed25519_signature_t ed25519_signature;
+            ed25519_t::generate_signature(
+                m_device_identity.ed25519_seed, utils::get_byte_span(signed_data), ed25519_signature);
+
+            // Type for the full handshake packet
+            struct [[__gnu__::__packed__]] handshake_packet_t {
+                packet::header_t    header{};
+                packet::handshake_t body{};
             };
+            static_assert(sizeof(handshake_packet_t) == constants::HANDSHAKE_FULL_PACKET_SIZE);
+
+            // Build the handshake packet
+            const handshake_packet_t handshake_packet = {
+                .header =
+                    {
+                        .hop_count = (config::STARTING_HOP_COUNT << constants::HOP_COUNT_BIT_POS),
+                        .frame_byte =
+                            (constants::BRIDGEHOP_VERSION << constants::VERSION_BIT_POS) |
+                            (std::to_underlying(packet::type_t::HANDSHAKE_INITIATE) << constants::PACKET_TYPE_BIT_POS),
+                        .sender_id_prefix = get_prefix(m_device_identity.node_id),
+                        .target_id_prefix = get_prefix(peer),
+                    },
+                .body =
+                    {
+                        .handshake_counter = m_device_identity.handshake_counter,
+                        .x25519_pub_key    = x25519.public_key,
+                        .ed25519_signature = ed25519_signature,
+                        .ed25519_pub_key   = m_device_identity.ed25519_pub_key,
+                    },
+            };
+
+            // Increment and save the handshake counter before transmission
+            m_device_identity.handshake_counter++;
+            m_config.filesystem.write(types::file_t::CONFIG,
+                                      utils::get_byte_span(m_device_identity.handshake_counter),
+                                      offsetof(config_file_t, handshake_counter));
+
+            // Transmit the handshake packet
+            m_config.transport.transmit(utils::get_byte_span(handshake_packet));
+
+            // Update our timestamp, save our X25519 keys and move our state to pending
+            session.normal.timestamp = system_t::now_ms();
+            session.normal.keys      = x25519;
+            session.normal.state     = state_t::PENDING;
         }
 
         // Closes a session with its session ID
@@ -433,14 +490,14 @@ namespace bhop::active {
                 utils::get_byte_span(reason),
                 utils::get_byte_span(encrypted_reason));
 
-            // Create the close packet and transmit it
+            // Type for the full close packet
             struct [[__gnu__::__packed__]] close_packet_t {
                 packet::header_t header{};
                 packet::close_t  body{};
             };
             static_assert(sizeof(close_packet_t) == constants::CLOSE_FULL_PACKET_SIZE);
 
-            // Build the close packet and transmit it
+            // Build the close packet
             const close_packet_t close_packet = {
                 .header =
                     {
@@ -457,6 +514,10 @@ namespace bhop::active {
                         .reason       = encrypted_reason,
                     },
             };
+
+            // No need to increment the close counter since the session is getting erase
+
+            // Transmit the close packet
             m_config.transport.transmit(utils::get_byte_span(close_packet));
 
             // Erase all state about this session

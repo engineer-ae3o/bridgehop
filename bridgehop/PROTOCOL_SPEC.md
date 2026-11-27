@@ -262,7 +262,7 @@ A session holds:
 - a receive key and receive IV
 - a send counter, starting at 1 (section 7.3)
 - a receive window: the highest counter accepted, starting at 0, and a 64 bit map (section 7.3)
-- a table of messages waiting for confirmation (section 9)
+- a table of messages (or some means of identifying them) waiting for confirmation (section 9)
 - the time of last activity
 - the session state
 

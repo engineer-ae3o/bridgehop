@@ -170,9 +170,10 @@ namespace test {
         static void secure_memset(std::span<uint8_t> src) {
             std::ranges::fill(src, 0);
         }
-        static bool constant_time_memcmp(const void* ptr1, const void* ptr2) {
+        static bool constant_time_memcmp(const void* ptr1, const void* ptr2, std::size_t size) {
             (void)ptr1;
             (void)ptr2;
+            (void)size;
             return true;
         }
     };
