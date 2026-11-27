@@ -72,7 +72,7 @@ namespace bhop::active {
     // Session ID
     using sid_t = std::size_t;
     // Message ID
-    using mid_t = std::size_t;
+    using msg_id_t = std::size_t;
 
     // Configuration data for the active node
     template<platform::transport  transport_t,

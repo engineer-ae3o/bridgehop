@@ -51,9 +51,10 @@ namespace bhop::constants {
     constexpr inline uint32_t CLOSE_FULL_PACKET_SIZE       = HEADER_PACKET_SIZE + CLOSE_PACKET_SIZE;
 
     // Sizes of the IDs for a node and a packet and length of the ID of a node that gets relayed (the prefix)
-    constexpr inline uint32_t PACKET_ID_LEN_BYTES      = 8;
     constexpr inline uint32_t NODE_ID_LEN_BYTES        = 12;
     constexpr inline uint32_t NODE_ID_PREFIX_LEN_BYTES = 4;
+    constexpr inline uint32_t PACKET_ID_LEN_BYTES      = 8;
+    constexpr inline uint32_t PACKET_ID_SALT_LEN_BYTES = 16;
 
     // Sizes of the AES parameters (AES-128-CCM) and the output from the HKDF
     constexpr inline uint32_t AES_KEY_LEN_BYTES      = 128 / 8;

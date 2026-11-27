@@ -12,7 +12,7 @@
 
 #include <span>
 #include <array>
-#include <utility>
+#include <tuple>
 #include <cstdint>
 #include <optional>
 #include <expected>
@@ -142,8 +142,8 @@ namespace bhop::active {
 
         // Send a message to a peer. Opens a session if none exists with the peer
         // Returns the ID of the sent message while it pends for a message ack
-        [[nodiscard]] std::expected<mid_t, types::error_t> send(const types::node_id_t&  peer,
-                                                                std::span<const uint8_t> message) {
+        [[nodiscard]] std::expected<msg_id_t, types::error_t> send(const types::node_id_t&  peer,
+                                                                   std::span<const uint8_t> message) {
             if (message.size() == 0 || message.size() > config::MAX_MESSAGE_SIZE_BYTES) {
                 return std::unexpected(types::error_t::ERR_MESSAGE_TOO_LARGE);
             }
@@ -249,19 +249,21 @@ namespace bhop::active {
         node_timer_t<mutex_t, timers_t, transport_t, true>&     m_node_timer;
         config_t<transport_t, filesystem_t, timers_t, mutex_t>& m_config;
 
-        // Holds keys before a session has been established
-        struct before_session_keys_t {};
+        // Holds the X25519 key pair used before a session is established
+        struct before_session_keys_t {
+            types::x25519_key_t private_key{};
+            types::x25519_key_t public_key{};
+        };
 
-        // Holds keys and IVs after a session has been established
+        // Holds the AES-CCM keys and IVs used after a session has been established
         struct after_session_keys_t {
-            // Session key and IV data for transfers/reception
             types::aes_nonce_t send_iv{};
             types::aes_key_t   send_key{};
             types::aes_nonce_t receive_iv{};
             types::aes_key_t   receive_key{};
         };
 
-        // The session state determines how to use this
+        // The session state determines which is active
         using session_keys_t = std::variant<before_session_keys_t, after_session_keys_t>;
 
         // Regular session data
@@ -310,15 +312,14 @@ namespace bhop::active {
             // ID of the node we have this session with
             types::node_id_t peer_id{};
 
-            // Holds one full received message per time
+            // Holds one full received message
             buffer_t recv_message{};
 
-            // Table of pending sent messages
-            std::array<buffer_t, config::MAX_MESSAGES_SEND_ALLOWED> sent_messages{};
-            // Tracks which of the sent messages buffer has been used and stores its auth tag
-            std::array<std::pair<types::aes_auth_tag_t, bool>, config::MAX_MESSAGES_SEND_ALLOWED> used_sent_msgs{};
+            // Table of pending sent messages (waiting for an ACK), its auth tag and which have been used
+            std::array<std::tuple<buffer_t, types::aes_auth_tag_t, bool>, config::MAX_MESSAGES_SEND_ALLOWED>
+                used_sent_msgs{};
 
-            // Session data for normat and tentative sessions
+            // Session data for normal and tentative sessions
             normal_session_t    normal{};
             tentative_session_t tentative{};
         };

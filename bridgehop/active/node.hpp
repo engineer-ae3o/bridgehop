@@ -81,6 +81,9 @@ namespace bhop::active {
                 }
             }
 
+            // Get the random packet ID salt
+            rng_t::get(utils::get_byte_span(m_packet_id_salt));
+
             m_is_initialized = true;
             m_config.mutex.give();
             return types::error_t::ERR_OK;
@@ -129,8 +132,8 @@ namespace bhop::active {
 
         // Send a message to a peer. Opens a session if none exists with the peer
         // Returns the ID of the sent message while it pends for a message ack
-        [[nodiscard]] std::expected<mid_t, types::error_t> send(const types::node_id_t&  peer,
-                                                                std::span<const uint8_t> msg) {
+        [[nodiscard]] std::expected<msg_id_t, types::error_t> send(const types::node_id_t&  peer,
+                                                                   std::span<const uint8_t> msg) {
             if (!m_is_initialized) [[unlikely]] {
                 return std::unexpected(types::error_t::ERR_INVALID_STATE);
             }
@@ -209,6 +212,9 @@ namespace bhop::active {
         // The dedupe cache of previously seen packets
         dedupe::cache_t<system_t, config::DEDUPE_CACHE_SIZE> m_cache{};
 
+        // Random salt generated at init used for packet ID hashing
+        std::array<uint8_t, constants::PACKET_ID_SALT_LEN_BYTES> m_packet_id_salt{};
+
         // Handles all timers and callback registration
         node_timer_t<mutex_t, timers_t, transport_t, true> m_node_timer{
             m_config.mutex, m_config.timer, m_config.transport};
@@ -243,6 +249,7 @@ namespace bhop::active {
                 m_node_timer.cancel_all();
                 system_t::secure_memset(utils::get_byte_span(m_device_identity));
                 system_t::secure_memset(utils::get_byte_span(m_contacts_header));
+                system_t::secure_memset(utils::get_byte_span(m_packet_id_salt));
                 m_config.timer.deinit();
                 m_config.filesystem.deinit();
                 m_config.transport.deinit();

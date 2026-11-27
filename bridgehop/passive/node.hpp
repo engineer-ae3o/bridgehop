@@ -59,6 +59,9 @@ namespace bhop::passive {
             m_config.transport.init(on_packet_reception, this);
             m_config.timer.init();
 
+            // Get the random packet ID salt
+            rng_t::get(utils::get_byte_span(m_packet_id_salt));
+
             m_is_initialized = true;
             return types::error_t::ERR_OK;
         }
@@ -93,6 +96,9 @@ namespace bhop::passive {
         // The dedupe cache of previously seen packets
         dedupe::cache_t<system_t, config::DEDUPE_CACHE_SIZE> m_cache{};
 
+        // Random salt generated at init used for packet ID hashing
+        std::array<uint8_t, constants::PACKET_ID_SALT_LEN_BYTES> m_packet_id_salt{};
+
         // Handles all timers and callback registration
         node_timer_t<mutex_t, timers_t, transport_t, false> m_node_timer{
             m_config.mutex, m_config.timer, m_config.transport};
@@ -102,6 +108,7 @@ namespace bhop::passive {
                 utils::scoped_lock_t lock(m_config.mutex);
                 m_cache.erase();
                 m_node_timer.cancel_all();
+                system_t::secure_memset(utils::get_byte_span(m_packet_id_salt));
                 m_config.timer.deinit();
                 m_config.transport.deinit();
                 m_debug_counter  = {};
