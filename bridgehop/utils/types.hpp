@@ -125,10 +125,10 @@ namespace bhop::types {
     // After a session has been established, not all data can be encrypted
     // So they serve as the AAD for that packet to be fed into AES-CCM
     struct [[__gnu__::__packed__]] aes_aad_data_t {
-        uint8_t   frame_byte{};      // Protocol version and packet type
-        node_id_t sender_id{};       // Full node ID of the sender of this packet
-        node_id_t target_id{};       // Full node ID of the receiver of this packet
-        uint32_t  session_counter{}; // 4 byte session counter of the sender
+        uint8_t   frame_byte{};   // Protocol version and packet type
+        node_id_t sender_id{};    // Full node ID of the sender of this packet
+        node_id_t target_id{};    // Full node ID of the receiver of this packet
+        uint32_t  send_counter{}; // 4 byte send counter of the sender
     };
 
 } // namespace bhop::types

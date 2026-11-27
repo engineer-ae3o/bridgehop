@@ -25,8 +25,8 @@ namespace bhop::config {
 
     // Maxmimum active (open) sessions at any given point and maxmimum
     // messages that can be sent before receiving an ACK for any of the messages
-    constexpr inline uint32_t MAX_ACTIVE_SESSIONS       = 16;
-    constexpr inline uint32_t MAX_MESSAGES_SEND_ALLOWED = 8;
+    constexpr inline uint32_t MAX_ACTIVE_SESSIONS       = 8;
+    constexpr inline uint32_t MAX_MESSAGES_SEND_ALLOWED = 16;
 
     // The maximum message size allowed
     constexpr inline uint32_t MAX_MESSAGE_SIZE_BYTES = TRANSPORT_MTU_BYTES - constants::DATA_PACKET_METADATA_SIZE;
@@ -36,7 +36,7 @@ namespace bhop::config {
 
     // Before a packet is retransmitted, it is made to wait a random delay between this interval
     constexpr inline uint32_t PROPAGATION_DELAY_MIN_MS = 0;
-    constexpr inline uint32_t PROPAGATION_DELAY_MAX_MS = 250;
+    constexpr inline uint32_t PROPAGATION_DELAY_MAX_MS = 5 * 1000;
 
     // Various timeouts for different states
     constexpr inline uint32_t HANDSHAKE_TIMEOUT_MS    = 60 * 1000;

@@ -90,7 +90,7 @@ namespace bhop::platform {
     template<class T>
     concept aes_128_ccm = requires(const types::aes_key_t&      key,
                                    const types::aes_nonce_t&    nonce,
-                                   std::span<const uint8_t>     aad,
+                                   const types::aes_aad_data_t& aad,
                                    const types::aes_auth_tag_t& auth_tag_input,
                                    types::aes_auth_tag_t&       auth_tag_output,
                                    std::span<const uint8_t>     input,

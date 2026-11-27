@@ -379,14 +379,68 @@ namespace bhop::active {
             (void)sid;
         }
 
+        static types::aes_nonce_t build_nonce(const types::aes_nonce_t& iv, uint32_t send_counter) {
+            return {};
+        }
+
+        static types::node_id_prefix_t get_prefix(const types::node_id_t& peer) {
+            types::node_id_prefix_t prefix;
+            std::memcpy(prefix.data(), peer.data(), prefix.size());
+            return prefix;
+        }
+
         // Closes a session with its session ID
         void close_session(sid_t sid, types::close_reason_t reason) {
-            // TODO: Send close packet
-            (void)sid;
-            (void)reason;
+            session_data_t& session = m_sessions[sid];
+
+            // Build the AAD for this transmission
+            const types::aes_aad_data_t aad = {
+                .frame_byte   = (constants::BRIDGEHOP_VERSION << constants::VERSION_BIT_POS) |
+                                (std::to_underlying(packet::type_t::CLOSE) << constants::PACKET_TYPE_BIT_POS),
+                .sender_id    = m_device_identity.node_id,
+                .target_id    = session.peer_id,
+                .send_counter = session.normal.send_counter,
+            };
+
+            // Encrypt the close reason and form the auth tag
+            types::aes_auth_tag_t auth_tag         = {};
+            types::close_reason_t encrypted_reason = {};
+
+            aes_128_ccm_t::encrypt(
+                std::get<aes_keys_t>(session.normal.keys).send_key,
+                build_nonce(std::get<aes_keys_t>(session.normal.keys).send_iv, session.normal.send_counter),
+                aad,
+                auth_tag,
+                utils::get_byte_span(reason),
+                utils::get_byte_span(encrypted_reason));
+
+            // Create the close packet and transmit it
+            struct [[__gnu__::__packed__]] close_packet_t {
+                packet::header_t header{};
+                packet::close_t  body{};
+            };
+
+            // Build the close packet and transmit it
+            const close_packet_t close_packet = {
+                .header =
+                    {
+                        .hop_count  = (config::STARTING_HOP_COUNT << constants::HOP_COUNT_BIT_POS),
+                        .frame_byte = (constants::BRIDGEHOP_VERSION << constants::VERSION_BIT_POS) |
+                                      (std::to_underlying(packet::type_t::CLOSE) << constants::PACKET_TYPE_BIT_POS),
+                        .sender_id_prefix = get_prefix(m_device_identity.node_id),
+                        .target_id_prefix = get_prefix(session.peer_id),
+                    },
+                .body =
+                    {
+                        .send_counter = session.normal.send_counter,
+                        .auth_tag     = auth_tag,
+                        .reason       = encrypted_reason,
+                    },
+            };
+            m_config.transport.transmit(utils::get_byte_span(close_packet));
 
             // Erase all state about this session
-            system_t::secure_memset(utils::get_byte_span(m_sessions[sid]));
+            system_t::secure_memset(utils::get_byte_span(session));
         }
     };
 

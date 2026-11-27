@@ -33,8 +33,6 @@ Delivery is best-effort. A message is a single packet, and messages are independ
 
 **Active node.** Has an identity. It reads packets addressed to it and relays all others in the same way as a passive node.
 
-There is no routing table.
-
 An active node only replies to packets that target it and match its version. It does not reply to packets of a version it does not support. It still relays them (section 6). Keeping active nodes up to date with the latest protocol version is a matter for the device and its application.
 
 Passive nodes cannot be updated once deployed. For that reason, the relay rules in section 6 apply to every version of the protocol and never change.
@@ -100,10 +98,10 @@ Packet types:
 | Value | Type | Type and version byte (v1) |
 |---|---|---|
 | 0 | data | 0x01 |
-| 1 | handshake, initiator | 0x11 |
-| 2 | handshake, responder | 0x21 |
-| 3 | delivery confirmation (message ack) | 0x31 |
-| 4 | close | 0x41 |
+| 1 | handshake, initiator | 0x1 |
+| 2 | handshake, responder | 0x2 |
+| 3 | delivery confirmation (message ack) | 0x3 |
+| 4 | close | 0x4 |
 | 5 to 15 | not assigned | |
 
 Rules:
@@ -140,7 +138,7 @@ The handshake counter is a number saved in flash on each device. It is global to
 
 The initiator's Ed25519 signature covers, in order:
 
-1. the type (0x11) and version byte
+1. the type (0x1) and version byte
 2. the initiator's full ID (12 bytes)
 3. the responder's full ID (12 bytes)
 4. the initiator's handshake counter
@@ -148,7 +146,7 @@ The initiator's Ed25519 signature covers, in order:
 
 The responder's Ed25519 signature covers, in order:
 
-1. the type (0x21) and version byte
+1. the type (0x2) and version byte
 2. the initiator's full ID (12 bytes)
 3. the responder's full ID (12 bytes)
 4. the initiator's handshake counter, as received in the initiation
@@ -234,7 +232,7 @@ The duplicate hash of a packet is the first 8 bytes of SHA256(salt followed by e
 | Cache size | 2048 entries (configurable) |
 | Entry lifetime | 120 seconds since the packet was first heard |
 | When full | evict the oldest entry |
-| Delay before relaying | random, 0 to 250 ms (configurable) |
+| Delay before relaying | random, 0 to 5s (configurable) |
 
 The packet carries no ID and no checksum of its own. Corrupted packets are dropped by the transport (section 10). A relay does not parse, check or validate a packet beyond what is listed here.
 

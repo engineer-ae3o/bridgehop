@@ -76,12 +76,12 @@ namespace test {
 
     struct stateless_t {
         // concept aes_128_ccm_t
-        static void encrypt(const bhop::types::aes_key_t&   key,
-                            const bhop::types::aes_nonce_t& nonce,
-                            std::span<const uint8_t>        aad,
-                            bhop::types::aes_auth_tag_t&    auth_tag_input,
-                            std::span<const uint8_t>        input,
-                            std::span<uint8_t>              output) {
+        static void encrypt(const bhop::types::aes_key_t&      key,
+                            const bhop::types::aes_nonce_t&    nonce,
+                            const bhop::types::aes_aad_data_t& aad,
+                            bhop::types::aes_auth_tag_t&       auth_tag_input,
+                            std::span<const uint8_t>           input,
+                            std::span<uint8_t>                 output) {
             (void)key;
             (void)nonce;
             (void)aad;
@@ -91,7 +91,7 @@ namespace test {
         }
         static bool decrypt(const bhop::types::aes_key_t&      key,
                             const bhop::types::aes_nonce_t&    nonce,
-                            std::span<const uint8_t>           aad,
+                            const bhop::types::aes_aad_data_t& aad,
                             const bhop::types::aes_auth_tag_t& auth_tag_input,
                             std::span<uint8_t>                 output,
                             std::span<const uint8_t>           input) {

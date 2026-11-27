@@ -29,21 +29,21 @@ namespace bhop::packet {
     };
 
     struct [[__gnu__::__packed__, __gnu__::__may_alias__]] data_t {
-        uint32_t              session_counter{}; // Sender 4 byte session counter
-        types::aes_auth_tag_t auth_tag{};        // Authentication tag
+        uint32_t              send_counter{}; // Sender 4 byte session counter
+        types::aes_auth_tag_t auth_tag{};     // Authentication tag
         // Remaining data is the variable length ciphertext
     };
 
     struct [[__gnu__::__packed__, __gnu__::__may_alias__]] message_ack_t {
-        uint32_t              session_counter{};  // Sender 4 byte session counter
+        uint32_t              send_counter{};     // Sender 4 byte session counter
         types::aes_auth_tag_t auth_tag{};         // Authentication tag
         types::aes_auth_tag_t message_auth_tag{}; // Encrypted authentication tag of the message being confirmed
     };
 
     struct [[__gnu__::__packed__, __gnu__::__may_alias__]] close_t {
-        uint32_t              session_counter{}; // Sender 4 byte session counter
-        types::aes_auth_tag_t auth_tag{};        // Authentication tag
-        types::close_reason_t reason{};          // Encrypted reason for closing the session
+        uint32_t              send_counter{}; // Sender 4 byte session counter
+        types::aes_auth_tag_t auth_tag{};     // Authentication tag
+        types::close_reason_t reason{};       // Encrypted reason for closing the session
     };
 
     static_assert(sizeof(header_t) == constants::HEADER_PACKET_SIZE);
@@ -54,11 +54,11 @@ namespace bhop::packet {
 
     // Represents the type of a packet and how to interpret it
     enum class type_t : uint8_t {
-        MESSAGE_DATA       = 0x01, // Packet is for message data
-        HANDSHAKE_INITIATE = 0x11, // Packet is for a handshake initiation
-        HANDSHAKE_RESPOND  = 0x21, // Packet is for a handshake response
-        MESSAGE_ACK        = 0x31, // Packet is for a message delivery confirmation
-        CLOSE              = 0x41, // Packet is to close a sesson by a peer
+        MESSAGE_DATA       = 0x0, // Packet is for message data
+        HANDSHAKE_INITIATE = 0x1, // Packet is for a handshake initiation
+        HANDSHAKE_RESPOND  = 0x2, // Packet is for a handshake response
+        MESSAGE_ACK        = 0x3, // Packet is for a message delivery confirmation
+        CLOSE              = 0x4, // Packet is to close a sesson by a peer
     };
 
     // Returns a pointer to the header of a given packet. Also checks the length
