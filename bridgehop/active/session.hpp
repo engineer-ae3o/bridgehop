@@ -361,6 +361,22 @@ namespace bhop::active {
             return oldest_sid;
         }
 
+        // Xor the send counter into the session IV for that direction
+        static types::aes_nonce_t build_nonce(types::aes_nonce_t session_iv, uint32_t send_counter) {
+            session_iv[8] ^= static_cast<uint8_t>(send_counter);
+            session_iv[9] ^= static_cast<uint8_t>(send_counter >> 8);
+            session_iv[10] ^= static_cast<uint8_t>(send_counter >> 16);
+            session_iv[11] ^= static_cast<uint8_t>(send_counter >> 24);
+            return session_iv;
+        }
+
+        // Get the 4 byte prefix from the 12 byte node ID
+        static types::node_id_prefix_t get_prefix(const types::node_id_t& peer) {
+            types::node_id_prefix_t prefix;
+            std::memcpy(prefix.data(), peer.data(), prefix.size());
+            return prefix;
+        }
+
         // Process a packet sent to us
         [[nodiscard]] bool process_packet(std::span<const uint8_t> packet) {
             // TODO: Further process the packet
@@ -377,16 +393,19 @@ namespace bhop::active {
             // TODO: Send handshake packet
             (void)peer;
             (void)sid;
-        }
 
-        static types::aes_nonce_t build_nonce(const types::aes_nonce_t& iv, uint32_t send_counter) {
-            return {};
-        }
-
-        static types::node_id_prefix_t get_prefix(const types::node_id_t& peer) {
-            types::node_id_prefix_t prefix;
-            std::memcpy(prefix.data(), peer.data(), prefix.size());
-            return prefix;
+            struct [[__gnu__::__packed__, __gnu__::__may_alias__]] header_t {
+                uint8_t                 hop_count{};        // The 4 bit hop count and the 4 bit reserved space
+                uint8_t                 frame_byte{};       // The protocol version and packet type
+                types::node_id_prefix_t sender_id_prefix{}; // The truncated node ID of the sender
+                types::node_id_prefix_t target_id_prefix{}; // The truncated node ID of the target
+            };
+            struct [[__gnu__::__packed__, __gnu__::__may_alias__]] handshake_t {
+                uint64_t                   handshake_counter{}; // Sender's handshake counter
+                types::x25519_key_t        x25519_pub_key{};    // Sender's ephemeral ECDH public key
+                types::ed25519_signature_t ed25519_signature{}; // Sender's EdDSA (R, S) signature
+                types::ed25519_key_t       ed25519_pub_key{};   // Sender's long term EdDSA public key
+            };
         }
 
         // Closes a session with its session ID
@@ -419,6 +438,7 @@ namespace bhop::active {
                 packet::header_t header{};
                 packet::close_t  body{};
             };
+            static_assert(sizeof(close_packet_t) == constants::CLOSE_FULL_PACKET_SIZE);
 
             // Build the close packet and transmit it
             const close_packet_t close_packet = {

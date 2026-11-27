@@ -326,7 +326,7 @@ The nonce is the 12 byte IV XOR a 12 byte value built as:
 | 8 | zero padding |
 | 4 | session counter, little-endian |
 
-**Session counters**
+**Session (send) counters**
 
 Each direction of a session has one 4 byte counter, used by every packet sealed with AES-CCM in that direction: data, confirmation and close. There are no separate counters for each type, and no other counter state.
 
