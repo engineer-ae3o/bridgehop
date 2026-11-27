@@ -221,14 +221,14 @@ namespace test {
             (void)node.close({});
             (void)node.delete_contact({});
             (void)node.deinit();
-            std::println("Active node size: {} bytes ({}KB)", sizeof(node), (sizeof(node) / 1024));
+            std::println("Active node size: {} bytes ({}KB)", sizeof(node), ((sizeof(node) + 512) / 1024));
         }
         {
             passive_node_t<stateful_t, stateful_t, stateful_t> node;
             (void)node.init({});
             (void)node.get_debug_counter();
             (void)node.deinit();
-            std::println("Passive node size: {} bytes ({}KB)", sizeof(node), (sizeof(node) / 1024));
+            std::println("Passive node size: {} bytes ({}KB)", sizeof(node), ((sizeof(node) + 512) / 1024));
         }
         return doctest::Context(argc, argv).run();
     }

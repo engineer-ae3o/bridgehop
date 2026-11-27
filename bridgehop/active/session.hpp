@@ -126,14 +126,14 @@ namespace bhop::active {
                         // close packet to our peer and get them to drop their session with
                         // us. In the off chance that they did not receive our response, their
                         // handshake initiation will timeout and the session still gets dropped
-                        close_session(sid);
+                        close_session(sid, types::close_reason_t::CLOSED_BY_USER);
                         return types::error_t::ERR_OK;
                     }
 
                 case state_t::ESTABLISHED:
                     // Session already exists in the established state with the peer
                     // We can send the close packet without any extra logic needed
-                    close_session(sid);
+                    close_session(sid, types::close_reason_t::CLOSED_BY_USER);
                     return types::error_t::ERR_OK;
             }
 
@@ -357,7 +357,7 @@ namespace bhop::active {
                 }
             }
             // No free slots. Evict the oldest session and use it as the new session ID
-            close_session(oldest_sid);
+            close_session(oldest_sid, types::close_reason_t::EVICTED_FOR_SPACE);
             return oldest_sid;
         }
 
@@ -380,7 +380,7 @@ namespace bhop::active {
         }
 
         // Closes a session with its session ID
-        void close_session(sid_t sid, types::close_reason_t reason = types::close_reason_t::CLOSED_BY_USER) {
+        void close_session(sid_t sid, types::close_reason_t reason) {
             // TODO: Send close packet
             (void)sid;
             (void)reason;

@@ -473,7 +473,7 @@ Unconfirmed does not mean not delivered. The message may have arrived with every
 | Crypto | SHA256, HKDF-SHA256, Ed25519 (public key from seed, sign, verify), X25519 (make key, agree), AES-128-CCM (seal, open), memory wipe and constant time memory compare |
 | Mutual exclusion | Keeps the library's state safe from concurrent access. Packets, timers and application calls can all arrive at any time. |
 | Filesystem | Creates, read and write access into necessary files on the device. |
-| Event sink | Receives: message received, session opened, session closed (with reason), send result for a message by its local identifier (confirmed, unconfirmed) |
+| Event sink | Receives: message received, session opened, session failed to open, session closed (with reason), a message send successful and a message send failed (was unconfirmed by the peer) |
 
 Packet size: all devices in a network MUST agree beforehand on the largest packet size (MTU) of the transport. The protocol has no way to negotiate it. A node cannot relay a packet larger than its own MTU, and the largest message a node can send is its MTU minus 22 bytes.
 
