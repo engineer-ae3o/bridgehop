@@ -37,7 +37,7 @@ namespace bhop::active {
     public:
         using tick_type_t = typename system_t::tick_type_t;
 
-        enum class [[nodiscard]] state_t : uint8_t {
+        enum class state_t : uint8_t {
             NONE,
             PENDING,
             ESTABLISHED,
@@ -310,10 +310,9 @@ namespace bhop::active {
         // References to data owned by the active node class and needed by us
         config_file_t&                m_device_identity;
         file_storage_t<filesystem_t>& m_file_storage;
+        types::sha256_salt_t&         m_packet_id_salt;
 
-        types::sha256_salt_t&                                 m_packet_id_salt;
-        dedupe::cache_t<system_t, config::DEDUPE_CACHE_SIZE>& m_cache;
-
+        dedupe::cache_t<system_t, config::DEDUPE_CACHE_SIZE>&   m_cache;
         node_timer_t<mutex_t, timers_t, transport_t, true>&     m_node_timer;
         config_t<transport_t, filesystem_t, timers_t, mutex_t>& m_config;
 
@@ -441,9 +440,29 @@ namespace bhop::active {
 
         // Process a packet sent to us
         [[nodiscard]] bool process_packet(std::span<const uint8_t> packet) {
-            // TODO: Further process the packet
-            (void)packet;
-            (void)m_sessions;
+            const auto* header      = packet::get_header_of(packet);
+            const auto  packet_type = static_cast<packet::type_t>(
+                (header->frame_byte >> constants::PACKET_TYPE_BIT_POS) & constants::PACKET_TYPE_BIT_MASK);
+
+            switch (packet_type) {
+                using enum packet::type_t;
+                case MESSAGE_DATA:
+                    message_data(packet);
+                    break;
+                case HANDSHAKE_INITIATE:
+                    handshake_initiate(packet);
+                    break;
+                case HANDSHAKE_RESPOND:
+                    handshake_respond(packet);
+                    break;
+                case MESSAGE_ACK:
+                    message_ack(packet);
+                    break;
+                case CLOSE_SESSION:
+                    session_close(packet);
+                    break;
+            }
+
             return true;
         }
 
@@ -575,6 +594,42 @@ namespace bhop::active {
             // Erase all state about this session and stop any running timers
             m_node_timer.end_session_timer(sid);
             system_t::secure_memset(utils::get_byte_span(session));
+        }
+
+        // Process the different packet types
+        void handshake_initiate(std::span<const uint8_t> packet) {
+            const auto* header = packet::get_header_of(packet);
+
+            // Get the number of contacts we have saved that match the prefix of the sender
+            const uint32_t num_prefixes = m_file_storage.get_num_contacts_matching_prefix(header->sender_id_prefix);
+            for (uint32_t i = 0; i < num_prefixes; i++) {
+                // Get the full node ID for the given prefix
+                const auto peer = m_file_storage.get_full_id_from_prefix(header->sender_id_prefix, i);
+
+                // Check if we have any existing session with this peer
+                const auto sid = get_peer_session_id(peer);
+                if (sid == std::nullopt) {
+                    // This is a fresh handshake request for a new session.
+                    session_data_t session;
+                }
+                (void)packet;
+            }
+        }
+
+        void handshake_respond(std::span<const uint8_t> packet) {
+            (void)packet;
+        }
+
+        void message_data(std::span<const uint8_t> packet) {
+            (void)packet;
+        }
+
+        void message_ack(std::span<const uint8_t> packet) {
+            (void)packet;
+        }
+
+        void session_close(std::span<const uint8_t> packet) {
+            (void)packet;
         }
     };
 
