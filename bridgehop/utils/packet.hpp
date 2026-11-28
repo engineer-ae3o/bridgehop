@@ -54,11 +54,11 @@ namespace bhop::packet {
 
     // Represents the type of a packet and how to interpret it
     enum class type_t : uint8_t {
-        MESSAGE_DATA       = 0x0, // Packet is for message data
-        HANDSHAKE_INITIATE = 0x1, // Packet is for a handshake initiation
-        HANDSHAKE_RESPOND  = 0x2, // Packet is for a handshake response
-        MESSAGE_ACK        = 0x3, // Packet is for a message delivery confirmation
-        CLOSE              = 0x4, // Packet is to close a sesson by a peer
+        MESSAGE_DATA       = 0,
+        HANDSHAKE_INITIATE = 1,
+        HANDSHAKE_RESPOND  = 2,
+        MESSAGE_ACK        = 3,
+        CLOSE_SESSION      = 4,
     };
 
     // Returns a pointer to the header of a given packet. Also checks the length

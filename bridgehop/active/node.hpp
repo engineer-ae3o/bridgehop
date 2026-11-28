@@ -213,7 +213,7 @@ namespace bhop::active {
         dedupe::cache_t<system_t, config::DEDUPE_CACHE_SIZE> m_cache{};
 
         // Random salt generated at init used for packet ID hashing
-        std::array<uint8_t, constants::PACKET_ID_SALT_LEN_BYTES> m_packet_id_salt{};
+        types::sha256_salt_t m_packet_id_salt{};
 
         // The details of the config file. Read once at boot
         config_file_t m_device_identity{};
@@ -239,7 +239,7 @@ namespace bhop::active {
                   rng_t,
                   sha256_t,
                   system_t>
-            m_sessions{m_device_identity, m_storage, m_node_timer, m_config};
+            m_sessions{m_device_identity, m_storage, m_packet_id_salt, m_cache, m_node_timer, m_config};
 
         void cleanup() {
             {

@@ -41,7 +41,6 @@ namespace bhop::config {
     // Various timeouts for different states
     constexpr inline uint32_t HANDSHAKE_TIMEOUT_MS    = 60 * 1000;
     constexpr inline uint32_t SESSION_IDLE_TIMEOUT_MS = 60 * 60 * 1000;
-    constexpr inline uint32_t REASSEMBLY_TIMEOUT_MS   = 45 * 1000;
     constexpr inline uint32_t MESSAGE_ACK_TIMEOUT_MS  = 120 * 1000;
 
     // Maximum number of pending packets a relay can have (directly affects how many timer handles will be needed)

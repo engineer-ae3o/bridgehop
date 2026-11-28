@@ -88,6 +88,7 @@ namespace bhop::types {
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
     using sha256_digest_t = std::array<uint8_t, 256 / 8>;
     using sha256_hkdf_t   = std::array<uint8_t, constants::HKDF_OUTPUT_LEN_BYTES>;
+    using sha256_salt_t   = std::array<uint8_t, constants::PACKET_ID_SALT_LEN_BYTES>;
 
     using aes_key_t      = std::array<uint8_t, constants::AES_KEY_LEN_BYTES>;
     using aes_nonce_t    = std::array<uint8_t, constants::AES_NONCE_LEN_BYTES>;

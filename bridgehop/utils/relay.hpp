@@ -15,42 +15,37 @@
 
 namespace bhop::utils {
 
-    namespace {
+    template<platform::sha256 sha256_t>
+    [[nodiscard]] inline types::packet_id_t get_packet_id(std::span<const uint8_t>    packet,
+                                                          const types::sha256_salt_t& salt) {
+        // Derive the ID of the packet for validation of said packet's ID.
+        // A packet contains a header then payload as one contiguous byte packet.
+        // A header contains the hop count byte, frame byte, sender ID prefix and
+        // target ID prefix. The payload follows immediately.
+        // This means we can move the span pointer by the size of the hop count safely.
+        constexpr uint32_t size_to_skip = sizeof(uint8_t);
+        const auto         data_to_hash = packet.subspan(size_to_skip);
 
-        template<platform::sha256 sha256_t>
-        inline types::packet_id_t get_packet_id(std::span<const uint8_t>                                        packet,
-                                                const std::array<uint8_t, constants::PACKET_ID_SALT_LEN_BYTES>& salt) {
-            // Derive the ID of the packet for validation of said packet's ID.
-            // A packet contains a header then payload as one contiguous byte packet.
-            // A header contains the hop count byte, frame byte, sender ID prefix and
-            // target ID prefix. The payload follows immediately.
-            // This means we can move the span pointer by the size of the hop count safely.
-            constexpr uint32_t size_to_skip = sizeof(uint8_t);
-            const auto         data_to_hash = packet.subspan(size_to_skip);
+        // Hash the packet's data with the seed
+        types::sha256_digest_t digest;
+        sha256_t::hash(data_to_hash, salt, digest);
 
-            // Hash the packet's data with the seed
-            types::sha256_digest_t digest;
-            sha256_t::hash(data_to_hash, salt, digest);
+        // The packet ID is the first 8 bytes of the SHA256 of the entire payload excluding the hop count byte
+        types::packet_id_t packet_id;
+        std::memcpy(packet_id.data(), digest.data(), packet_id.size());
 
-            // The packet ID is the first 8 bytes of the SHA256 of the entire payload excluding the hop count byte
-            types::packet_id_t packet_id;
-            std::memcpy(packet_id.data(), digest.data(), packet_id.size());
-
-            return packet_id;
-        }
-
-    } // namespace
+        return packet_id;
+    }
 
     // Following the rules of the protocol, decide whether or not a packet
     // should be dropped dead in its tracks or we are to cache its ID
     // Returns true if we are to drop the packet. False if the packet
     // has its ID cached and is to be processed further.
     template<platform::sha256 sha256_t, platform::system system_t, std::size_t N>
-    [[nodiscard]] inline bool
-    drop_or_cache_packet(std::span<const uint8_t>                                        packet,
-                         dedupe::cache_t<system_t, N>&                                   cache,
-                         uint32_t&                                                       debug_counter,
-                         const std::array<uint8_t, constants::PACKET_ID_SALT_LEN_BYTES>& salt) {
+    [[nodiscard]] inline bool drop_or_cache_packet(std::span<const uint8_t>      packet,
+                                                   dedupe::cache_t<system_t, N>& cache,
+                                                   uint32_t&                     debug_counter,
+                                                   const types::sha256_salt_t&   salt) {
         const auto* header = packet::get_header_of(packet);
         if (header == nullptr) {
             // The packet's length is less than a header's length. Invalid payload. Drop
@@ -82,10 +77,10 @@ namespace bhop::utils {
              bool                is_active_node,
              platform::system    system,
              std::size_t         N>
-    inline void relay_packet(std::span<const uint8_t>                                        packet,
-                             node_timer_t<mutex_t, timers_t, transport_t, is_active_node>&   node_timer,
-                             dedupe::cache_t<system, N>&                                     cache,
-                             const std::array<uint8_t, constants::PACKET_ID_SALT_LEN_BYTES>& salt) {
+    inline void relay_packet(std::span<const uint8_t>                                      packet,
+                             node_timer_t<mutex_t, timers_t, transport_t, is_active_node>& node_timer,
+                             dedupe::cache_t<system, N>&                                   cache,
+                             const types::sha256_salt_t&                                   salt) {
         const auto* header = packet::get_header_of(packet);
         if (header == nullptr) {
             // Invalid header. Drop

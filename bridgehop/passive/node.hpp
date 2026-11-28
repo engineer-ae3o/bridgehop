@@ -97,7 +97,7 @@ namespace bhop::passive {
         dedupe::cache_t<system_t, config::DEDUPE_CACHE_SIZE> m_cache{};
 
         // Random salt generated at init used for packet ID hashing
-        std::array<uint8_t, constants::PACKET_ID_SALT_LEN_BYTES> m_packet_id_salt{};
+        types::sha256_salt_t m_packet_id_salt{};
 
         // Handles all timers and callback registration
         node_timer_t<mutex_t, timers_t, transport_t, false> m_node_timer{

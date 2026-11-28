@@ -3,17 +3,18 @@
 
 #include "active/filesystem.hpp"
 #include "utils/constants.hpp"
-#include "utils/packet.hpp"
 #include "utils/platform.hpp"
 #include "utils/config.hpp"
 #include "utils/common.hpp"
 #include "active/types.hpp"
+#include "utils/packet.hpp"
 #include "utils/timer.hpp"
+#include "utils/relay.hpp"
 #include "utils/types.hpp"
 
-#include <cstddef>
 #include <span>
 #include <array>
+#include <cstddef>
 #include <utility>
 #include <cstdint>
 #include <optional>
@@ -44,10 +45,12 @@ namespace bhop::active {
 
         session_t(config_file_t&                                          device_identity,
                   file_storage_t<filesystem_t>&                           file_storage,
+                  types::sha256_salt_t&                                   packet_id_salt,
+                  dedupe::cache_t<system_t, config::DEDUPE_CACHE_SIZE>&   dedupe_cache,
                   node_timer_t<mutex_t, timers_t, transport_t, true>&     node_timer,
                   config_t<transport_t, filesystem_t, timers_t, mutex_t>& config)
-            : m_device_identity(device_identity), m_file_storage(file_storage), m_node_timer(node_timer),
-              m_config(config) {
+            : m_device_identity(device_identity), m_file_storage(file_storage), m_packet_id_salt(packet_id_salt),
+              m_cache(dedupe_cache), m_node_timer(node_timer), m_config(config) {
         }
 
         // Opens a session with the given peer. Uses a free session slot.
@@ -224,7 +227,7 @@ namespace bhop::active {
                         return false;
                     }
                     break;
-                case CLOSE:
+                case CLOSE_SESSION:
                     if (packet.size() != constants::CLOSE_FULL_PACKET_SIZE) {
                         return false;
                     }
@@ -250,6 +253,9 @@ namespace bhop::active {
         // References to data owned by the active node class and needed by us
         config_file_t&                m_device_identity;
         file_storage_t<filesystem_t>& m_file_storage;
+
+        types::sha256_salt_t&                                 m_packet_id_salt;
+        dedupe::cache_t<system_t, config::DEDUPE_CACHE_SIZE>& m_cache;
 
         node_timer_t<mutex_t, timers_t, transport_t, true>&     m_node_timer;
         config_t<transport_t, filesystem_t, timers_t, mutex_t>& m_config;
@@ -368,6 +374,12 @@ namespace bhop::active {
             return oldest_sid;
         }
 
+        // Derive a packet's ID, add to the dedupe cache and transmit the packet
+        void transmit_packet(std::span<const uint8_t> packet) {
+            m_cache.insert_packet(utils::get_packet_id<sha256_t>(packet, m_packet_id_salt));
+            m_config.transport.transmit(packet);
+        }
+
         // Xor the send counter into the session IV for that direction
         static types::aes_nonce_t build_nonce(types::aes_nonce_t session_iv, uint32_t send_counter) {
             session_iv[8] ^= static_cast<uint8_t>(send_counter);
@@ -457,12 +469,14 @@ namespace bhop::active {
                                       offsetof(config_file_t, handshake_counter));
 
             // Transmit the handshake packet
-            m_config.transport.transmit(utils::get_byte_span(handshake_packet));
+            transmit_packet(utils::get_byte_span(handshake_packet));
 
             // Update our timestamp, save our X25519 keys and move our state to pending
             session.normal.timestamp = system_t::now_ms();
             session.normal.keys      = x25519;
             session.normal.state     = state_t::PENDING;
+
+            // TODO: Start the handshake timeout timer
         }
 
         // Closes a session with its session ID
@@ -472,7 +486,7 @@ namespace bhop::active {
             // Build the AAD for this transmission
             const types::aes_aad_data_t aad = {
                 .frame_byte   = (constants::BRIDGEHOP_VERSION << constants::VERSION_BIT_POS) |
-                                (std::to_underlying(packet::type_t::CLOSE) << constants::PACKET_TYPE_BIT_POS),
+                                (std::to_underlying(packet::type_t::CLOSE_SESSION) << constants::PACKET_TYPE_BIT_POS),
                 .sender_id    = m_device_identity.node_id,
                 .target_id    = session.peer_id,
                 .send_counter = session.normal.send_counter,
@@ -501,9 +515,10 @@ namespace bhop::active {
             const close_packet_t close_packet = {
                 .header =
                     {
-                        .hop_count  = (config::STARTING_HOP_COUNT << constants::HOP_COUNT_BIT_POS),
-                        .frame_byte = (constants::BRIDGEHOP_VERSION << constants::VERSION_BIT_POS) |
-                                      (std::to_underlying(packet::type_t::CLOSE) << constants::PACKET_TYPE_BIT_POS),
+                        .hop_count = (config::STARTING_HOP_COUNT << constants::HOP_COUNT_BIT_POS),
+                        .frame_byte =
+                            (constants::BRIDGEHOP_VERSION << constants::VERSION_BIT_POS) |
+                            (std::to_underlying(packet::type_t::CLOSE_SESSION) << constants::PACKET_TYPE_BIT_POS),
                         .sender_id_prefix = get_prefix(m_device_identity.node_id),
                         .target_id_prefix = get_prefix(session.peer_id),
                     },
@@ -515,12 +530,13 @@ namespace bhop::active {
                     },
             };
 
-            // No need to increment the close counter since the session is getting erase
+            // No need to increment the close counter since the session is getting erased
 
             // Transmit the close packet
-            m_config.transport.transmit(utils::get_byte_span(close_packet));
+            transmit_packet(utils::get_byte_span(close_packet));
 
-            // Erase all state about this session
+            // Erase all state about this session and stop any running timers
+            m_node_timer.end_session_timer(sid);
             system_t::secure_memset(utils::get_byte_span(session));
         }
     };
