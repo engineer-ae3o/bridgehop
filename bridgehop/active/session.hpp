@@ -213,7 +213,7 @@ namespace bhop::active {
                 std::get<aes_keys_t>(session.normal.keys).send_key,
                 build_nonce(std::get<aes_keys_t>(session.normal.keys).send_iv, session.normal.send_counter),
                 aad,
-                message_packet.auth_tag,
+                message_packet.body.auth_tag,
                 user_msg,
                 message_packet.data);
 
