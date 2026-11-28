@@ -220,7 +220,7 @@ namespace bhop::active {
             // Increment the send counter before transmitting the message
             // packet, save the message auth tag and mark the slot as used
             session.normal.send_counter++;
-            session.pending_sent_messages[free_msg_id.value()] = std::pair{message_packet.auth_tag, true};
+            session.pending_sent_messages[free_msg_id.value()] = std::pair{message_packet.body.auth_tag, true};
 
             // Transmit the message packet
             transmit_packet(utils::get_byte_span(message_packet));
