@@ -116,8 +116,12 @@ namespace bhop::active {
             return m_sessions.open(peer);
         }
 
-        // close drops all received packets up to that point.
-        types::error_t close(const types::node_id_t& peer) {
+        // close drops session with peer. If the session is pending, we'll be unable to send
+        // a close packet to our peer, so the session would be unable to be closed. Setting
+        // `forcefully_drop_session` to true causes us to erase all our state with that peer
+        // without sending anything to them. This does mean that we will ignore all packets
+        // from them until they send a new handshake. And they won't realize this till timeout
+        types::error_t close(const types::node_id_t& peer, bool forcefully_drop_session = false) {
             if (!m_is_initialized) [[unlikely]] {
                 return types::error_t::ERR_INVALID_STATE;
             }
@@ -127,7 +131,7 @@ namespace bhop::active {
                 return types::error_t::ERR_CONTACT_NOT_EXIST;
             }
 
-            return m_sessions.close(peer);
+            return m_sessions.close(peer, forcefully_drop_session);
         }
 
         // Send a message to a peer. Opens a session if none exists with the peer
@@ -315,7 +319,11 @@ namespace bhop::active {
                 packet.size() > config::TRANSPORT_MTU_BYTES) {
                 return;
             }
+
             utils::scoped_lock_t lock(node->m_config.mutex);
+            if (!node->m_is_initialized) {
+                return;
+            }
 
             // Decide whether to drop the packet immediately or further process it
             if (utils::drop_or_cache_packet<sha256_t>(

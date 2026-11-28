@@ -123,7 +123,11 @@ namespace bhop::passive {
                 packet.size() > config::TRANSPORT_MTU_BYTES) {
                 return;
             }
+
             utils::scoped_lock_t lock(node->m_config.mutex);
+            if (!node->m_is_initialized) {
+                return;
+            }
 
             // Decide whether to drop the packet immediately or immediately relay it
             if (utils::drop_or_cache_packet<sha256_t>(

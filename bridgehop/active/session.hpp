@@ -92,14 +92,14 @@ namespace bhop::active {
         }
 
         // Closes an open or pending session with the given peer
-        types::error_t close(const types::node_id_t& peer) {
+        types::error_t close(const types::node_id_t& peer, bool forcefully_drop = false) {
             const auto session_id = get_peer_session_id(peer);
             if (session_id == std::nullopt) {
                 // No session exists with the peer
                 return types::error_t::ERR_SESSION_NOT_EXIST_WITH_PEER;
             }
 
-            const auto sid = session_id.value();
+            const sid_t sid = session_id.value();
             switch (m_sessions[sid].normal.state) {
                 case state_t::NONE:
                     // Already handled above. Unreachable
@@ -107,32 +107,15 @@ namespace bhop::active {
                     return types::error_t::ERR_SESSION_NOT_EXIST_WITH_PEER;
 
                 case state_t::PENDING:
-                    // The session is pending. Our action depends on
-                    // whether we initiated the session or not
-                    if (m_sessions[sid].normal.is_initiator) {
-                        // Since we are the initiator and in the pending state, it means
-                        // we are still waiting for our peer to send their handshake
-                        // response to us. The session keys have not been established
-                        // so we cannot send a close packet. Instead, we set a flag
-                        // which gets checked when the peer sends their handshake and
-                        // tells us whether to immediately close the session or not.
-                        // Setting this flag causes us to drop the session immediately
-                        // after receiving the handshake response from our target. If we
-                        // did not receive their response after the timeout, the session
-                        // still dies. Either way, the session gets dropped.
-                        m_sessions[sid].request_session_close = true;
-                        return types::error_t::ERR_SESSION_PENDING;
-                    } else {
-                        // Since we are the responder and in the pending state, it means
-                        // we've sent our response packet and the session keys have been
-                        // established, but we are waiting for the initiator to send their
-                        // first data packet and promote us to the established state. But
-                        // as the session keys have been established, we can infact send the
-                        // close packet to our peer and get them to drop their session with
-                        // us. In the off chance that they did not receive our response, their
-                        // handshake initiation will timeout and the session still gets dropped
-                        close_session(sid, types::close_reason_t::CLOSED_BY_USER);
+                    // The protocol spec mandates that tentative or pending sessions not be allowed
+                    // to send any packets
+                    if (forcefully_drop) {
+                        // Erase all state about this session and stop any running timers
+                        m_node_timer.end_session_timer(sid);
+                        system_t::secure_memset(utils::get_byte_span(m_sessions[sid]));
                         return types::error_t::ERR_OK;
+                    } else {
+                        return types::error_t::ERR_SESSION_PENDING;
                     }
 
                 case state_t::ESTABLISHED:
@@ -149,8 +132,8 @@ namespace bhop::active {
         // Returns the ID of the sent message while it pends for a message ack
         [[nodiscard]] std::expected<msg_id_t, types::error_t> send(const types::node_id_t&  peer,
                                                                    std::span<const uint8_t> message) {
-            if (message.size() == 0 || message.size() > config::MAX_MESSAGE_SIZE_BYTES) {
-                return std::unexpected(types::error_t::ERR_MESSAGE_TOO_LARGE);
+            if (message.empty() || message.size() > config::MAX_MESSAGE_SIZE_BYTES) {
+                return std::unexpected(types::error_t::ERR_INVALID_SIZE);
             }
 
             switch (get_session_state_with(peer)) {
@@ -244,7 +227,7 @@ namespace bhop::active {
         void close_all() {
             for (const auto& session : m_sessions) {
                 if (session.normal.state != state_t::NONE) {
-                    (void)close(session.peer_id);
+                    (void)close(session.peer_id, true);
                 }
             }
         }
@@ -311,16 +294,11 @@ namespace bhop::active {
 
         // Complete data needed for a session
         struct session_data_t {
-            // When this flag is set, the peer is sent a close packet
-            // immediately after receiving their handshake response
-            // It is only checked when we receive our peer's response handshake
-            bool request_session_close{};
-
             // ID of the node we have this session with
             types::node_id_t peer_id{};
 
             // Holds one full received message and its size. Passed to the user event sink when a message is received
-            std::pair<std::array<uint8_t, config::MAX_MESSAGE_SIZE_BYTES>, uint8_t> received_message;
+            std::pair<std::array<uint8_t, config::MAX_MESSAGE_SIZE_BYTES>, std::size_t> received_message;
 
             // Table of pending sent messages (waiting for an ACK), its auth tag
             // and which slots have been used. Indexed using the message ID
@@ -421,9 +399,7 @@ namespace bhop::active {
 
             // Get the data to be signed with our Ed25519 keys
             const types::signed_initiator_data_t signed_data = {
-                .frame_byte =
-                    (constants::BRIDGEHOP_VERSION << constants::VERSION_BIT_POS) |
-                    (std::to_underlying(packet::type_t::HANDSHAKE_INITIATE) << constants::PACKET_TYPE_BIT_POS),
+                .frame_byte                  = constants::HANDSHAKE_INITIATE_PACKET_FRAME_BYTE,
                 .initiator_id                = m_device_identity.node_id,
                 .responder_id                = peer,
                 .initiator_handshake_counter = m_device_identity.handshake_counter,
@@ -446,10 +422,8 @@ namespace bhop::active {
             const handshake_packet_t handshake_packet = {
                 .header =
                     {
-                        .hop_count = (config::STARTING_HOP_COUNT << constants::HOP_COUNT_BIT_POS),
-                        .frame_byte =
-                            (constants::BRIDGEHOP_VERSION << constants::VERSION_BIT_POS) |
-                            (std::to_underlying(packet::type_t::HANDSHAKE_INITIATE) << constants::PACKET_TYPE_BIT_POS),
+                        .hop_count        = (config::STARTING_HOP_COUNT << constants::HOP_COUNT_BIT_POS),
+                        .frame_byte       = constants::HANDSHAKE_INITIATE_PACKET_FRAME_BYTE,
                         .sender_id_prefix = get_prefix(m_device_identity.node_id),
                         .target_id_prefix = get_prefix(peer),
                     },
@@ -485,8 +459,7 @@ namespace bhop::active {
 
             // Build the AAD for this transmission
             const types::aes_aad_data_t aad = {
-                .frame_byte   = (constants::BRIDGEHOP_VERSION << constants::VERSION_BIT_POS) |
-                                (std::to_underlying(packet::type_t::CLOSE_SESSION) << constants::PACKET_TYPE_BIT_POS),
+                .frame_byte   = constants::SESSION_CLOSE_PACKET_FRAME_BYTE,
                 .sender_id    = m_device_identity.node_id,
                 .target_id    = session.peer_id,
                 .send_counter = session.normal.send_counter,
@@ -515,10 +488,8 @@ namespace bhop::active {
             const close_packet_t close_packet = {
                 .header =
                     {
-                        .hop_count = (config::STARTING_HOP_COUNT << constants::HOP_COUNT_BIT_POS),
-                        .frame_byte =
-                            (constants::BRIDGEHOP_VERSION << constants::VERSION_BIT_POS) |
-                            (std::to_underlying(packet::type_t::CLOSE_SESSION) << constants::PACKET_TYPE_BIT_POS),
+                        .hop_count        = (config::STARTING_HOP_COUNT << constants::HOP_COUNT_BIT_POS),
+                        .frame_byte       = constants::SESSION_CLOSE_PACKET_FRAME_BYTE,
                         .sender_id_prefix = get_prefix(m_device_identity.node_id),
                         .target_id_prefix = get_prefix(session.peer_id),
                     },

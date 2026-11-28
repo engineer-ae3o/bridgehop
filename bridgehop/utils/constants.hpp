@@ -38,6 +38,13 @@ namespace bhop::constants {
     static_assert(((VERSION_BIT_MASK << VERSION_BIT_POS) | (PACKET_TYPE_BIT_MASK << PACKET_TYPE_BIT_POS)) ==
                   std::numeric_limits<uint8_t>::max());
 
+    // Frame byte values
+    constexpr inline uint32_t MESSAGE_DATA_PACKET_FRAME_BYTE       = 0x01;
+    constexpr inline uint32_t HANDSHAKE_INITIATE_PACKET_FRAME_BYTE = 0x11;
+    constexpr inline uint32_t HANDSHAKE_RESPONSE_PACKET_FRAME_BYTE = 0x21;
+    constexpr inline uint32_t MESSAGE_ACK_PACKET_FRAME_BYTE        = 0x31;
+    constexpr inline uint32_t SESSION_CLOSE_PACKET_FRAME_BYTE      = 0x41;
+
     // Sizes of the different packet types
     constexpr inline uint32_t HEADER_PACKET_SIZE      = 10;
     constexpr inline uint32_t HANDSHAKE_PACKET_SIZE   = 136;

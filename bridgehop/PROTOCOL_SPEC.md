@@ -98,10 +98,10 @@ Packet types:
 | Value | Type | Type and version byte (v1) |
 |---|---|---|
 | 0 | data | 0x01 |
-| 1 | handshake, initiator | 0x1 |
-| 2 | handshake, responder | 0x2 |
-| 3 | delivery confirmation (message ack) | 0x3 |
-| 4 | close | 0x4 |
+| 1 | handshake, initiator | 0x11 |
+| 2 | handshake, responder | 0x21 |
+| 3 | delivery confirmation (message ack) | 0x31 |
+| 4 | close | 0x41 |
 | 5 to 15 | not assigned | |
 
 Rules:
@@ -285,7 +285,7 @@ They have different meanings depending on who initiated the session.
 
 ### 7.2 Handshake steps
 
-1. A handshake is started because the application wants to send a message. Before starting one, a node looks for an established session with the target. If one exists, it uses it. Otherwise the library holds the message and sends it as soon as the session is established. If the handshake times out, the application is told that no session could be set up.
+1. A handshake is started because the application wants to send a message. Before starting one, a node looks for an established session with the target. If one exists, it uses it. Otherwise, the library attempts to open a session, reports the pending state of the session to the application, and later on, informs the application if the session could be setup or not. The application can then decide to try to resend the message or reopen the session. (if it failed to open)
 2. The initiator makes a new X25519 key pair. It takes its handshake counter, saves the counter plus one to its filesystem, then signs and sends a handshake packet of the initiator type with the value it took. The session is pending. (A new node therefore sends 1 in its first handshake.)
 3. The responder checks the handshake (see below). If it passes, it makes its own key pair, derives the keys, takes its own handshake counter and saves the counter plus one to its filesystem, then sends a signed handshake packet of the responder type with the value it took. The session is tentative. The existing session with this peer, if any, stays in force (section 7.4).
 4. The initiator checks the response (a responder type handshake from the peer it has a pending session with, addressed to it, see below), derives the keys, and the session is established. It then sends the held message as its first data packet.
