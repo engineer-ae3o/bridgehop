@@ -92,7 +92,9 @@ namespace bhop::active {
         }
 
         // Closes an open or pending session with the given peer
-        types::error_t close(const types::node_id_t& peer, bool forcefully_drop = false) {
+        types::error_t close(const types::node_id_t& peer,
+                             types::close_reason_t   reason          = types::close_reason_t::CLOSED_BY_USER,
+                             bool                    forcefully_drop = true) {
             const auto session_id = get_peer_session_id(peer);
             if (session_id == std::nullopt) {
                 // No session exists with the peer
@@ -107,8 +109,8 @@ namespace bhop::active {
                     return types::error_t::ERR_SESSION_NOT_EXIST_WITH_PEER;
 
                 case state_t::PENDING:
-                    // The protocol spec mandates that tentative or pending sessions not be allowed
-                    // to send any packets
+                    // The protocol spec mandates that tentative or pending
+                    // sessions not be allowed to send any packets
                     if (forcefully_drop) {
                         // Erase all state about this session and stop any running timers
                         m_node_timer.end_session_timer(sid);
@@ -121,7 +123,7 @@ namespace bhop::active {
                 case state_t::ESTABLISHED:
                     // Session already exists in the established state with the peer
                     // We can send the close packet without any extra logic needed
-                    close_session(sid, types::close_reason_t::CLOSED_BY_USER);
+                    close_session(sid, reason);
                     return types::error_t::ERR_OK;
             }
 
@@ -213,17 +215,20 @@ namespace bhop::active {
                 std::get<aes_keys_t>(session.normal.keys).send_key,
                 build_nonce(std::get<aes_keys_t>(session.normal.keys).send_iv, session.normal.send_counter),
                 aad,
-                message_packet.auth_tag,
+                message_packet.body.auth_tag,
                 user_msg,
                 message_packet.data);
 
-            // Increment the send counter before transmitting the message
-            // packet, save the message auth tag and mark the slot as used
+            // Increment the send counter before transmitting the message packet, update
+            // the session timestamp since an event has occurred andsave the message auth
+            // tag and mark the slot as used
             session.normal.send_counter++;
-            session.pending_sent_messages[free_msg_id.value()] = std::pair{message_packet.auth_tag, true};
+            session.normal.timestamp                           = system_t::now_ms();
+            session.pending_sent_messages[free_msg_id.value()] = std::pair{message_packet.body.auth_tag, true};
 
             // Transmit the message packet
-            transmit_packet(utils::get_byte_span(message_packet));
+            transmit_packet({reinterpret_cast<const uint8_t*>(&message_packet),
+                             constants::DATA_PACKET_METADATA_SIZE + user_msg.size()});
 
             return free_msg_id.value();
         }
@@ -296,7 +301,7 @@ namespace bhop::active {
         void close_all() {
             for (const auto& session : m_sessions) {
                 if (session.normal.state != state_t::NONE) {
-                    (void)close(session.peer_id, true);
+                    (void)close(session.peer_id);
                 }
             }
         }
@@ -408,7 +413,7 @@ namespace bhop::active {
                 }
             }
             // No free slots. Evict the oldest session and use it as the new session ID
-            close_session(oldest_sid, types::close_reason_t::EVICTED_FOR_SPACE);
+            (void)close(m_sessions[oldest_sid].peer_id, types::close_reason_t::EVICTED_FOR_SPACE);
             return oldest_sid;
         }
 
@@ -499,7 +504,8 @@ namespace bhop::active {
             // Increment and save the handshake counter before transmission
             m_device_identity.handshake_counter++;
             m_config.filesystem.write(types::file_t::CONFIG,
-                                      utils::get_byte_span(m_device_identity.handshake_counter),
+                                      {reinterpret_cast<const uint8_t*>(&m_device_identity.handshake_counter),
+                                       sizeof(m_device_identity.handshake_counter)},
                                       offsetof(config_file_t, handshake_counter));
 
             // Transmit the handshake packet

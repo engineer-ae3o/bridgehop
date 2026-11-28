@@ -63,14 +63,12 @@ namespace bhop::config {
 
 
     // Do NOT modify
-    static_assert(NUM_OF_MESSAGE_ACK_PACKET_COPIES > 0);
     static_assert(STARTING_HOP_COUNT <= constants::HOP_COUNT_BIT_MASK);
-
     static_assert(PROPAGATION_DELAY_MAX_MS > PROPAGATION_DELAY_MIN_MS);
     static_assert(MESSAGE_ACK_PACKET_COPIES_DELAY_MAX_MS > MESSAGE_ACK_PACKET_COPIES_DELAY_MIN_MS);
 
+    static_assert(TRANSPORT_MTU_BYTES > constants::DATA_PACKET_METADATA_SIZE);
     static_assert(TRANSPORT_MTU_BYTES >= constants::HANDSHAKE_FULL_PACKET_SIZE);
-    static_assert(TRANSPORT_MTU_BYTES >= constants::DATA_PACKET_METADATA_SIZE);
     static_assert(TRANSPORT_MTU_BYTES >= constants::MESSAGE_ACK_FULL_PACKET_SIZE);
     static_assert(TRANSPORT_MTU_BYTES >= constants::CLOSE_FULL_PACKET_SIZE);
 

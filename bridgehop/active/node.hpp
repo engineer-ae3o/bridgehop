@@ -131,7 +131,7 @@ namespace bhop::active {
                 return types::error_t::ERR_CONTACT_NOT_EXIST;
             }
 
-            return m_sessions.close(peer, forcefully_drop_session);
+            return m_sessions.close(peer, types::close_reason_t::CLOSED_BY_USER, forcefully_drop_session);
         }
 
         // Send a message to a peer. Opens a session if none exists with the peer

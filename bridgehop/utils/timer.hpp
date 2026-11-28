@@ -54,11 +54,9 @@ namespace bhop {
                     // Derive the packet's ID and decrement the hop count
                     // For whatever reason, GCC treats calls to packet::get_header_of(...) as ambiguous
 #if defined(__cpp_lib_start_lifetime_as)
-                    auto* header = std::start_lifetime_as<packet::header_t>(slot.packet.data());
-                    header->hop_count--;
+                    std::start_lifetime_as<packet::header_t>(slot.packet.data())->hop_count--;
 #else
-                    auto* header = std::launder(reinterpret_cast<packet::header_t*>(slot.packet.data()));
-                    header->hop_count--;
+                    std::launder(reinterpret_cast<packet::header_t*>(slot.packet.data()))->hop_count--;
 #endif
 
                     // Get the packet's size and start the relay timer
@@ -120,10 +118,10 @@ namespace bhop {
         // can't use a sentinel value reliably. A slot of std::nullopt means the slot is free
 
         // Session timers: Each open session (in active nodes) requires a timer (mandated by the spec).
-        // There are about 5 timer types each session can have, but they don't all need to run concurrently
-        // because they are from different states of the session, so we can store all these timers in a
-        // single slot for that session, keyed by the session index (0 - MAX_ACTIVE_SESSIONS). This
-        // guarantees that, for a session during normal operation, starting a timer will not fail.
+        // There are about 3 timer types each session can have, but they can all be run from the same timer,
+        // so we can store all these timers in a ingle slot for that session, keyed by the session index
+        // (0 - (MAX_ACTIVE_SESSIONS-1)). This guarantees that, for a session during normal operation,
+        // starting a timer will not fail.
         // NOTE: This does not apply to passive nodes as they can't have sessions with another peer.
         using session_timers_t = std::array<std::optional<timer_handle_t>, config::MAX_ACTIVE_SESSIONS>;
         [[no_unique_address]] std::conditional_t<is_active_node, session_timers_t, std::monostate> m_session_timers{};
