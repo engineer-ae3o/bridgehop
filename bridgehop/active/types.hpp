@@ -55,7 +55,7 @@ namespace bhop::active {
         >;
 
     // Data stored in the config file
-    struct config_file_t {
+    struct [[__gnu__::__packed__]] config_file_t {
         uint64_t              handshake_counter{};
         types::node_id_t      node_id{};
         types::ed25519_seed_t ed25519_seed{};

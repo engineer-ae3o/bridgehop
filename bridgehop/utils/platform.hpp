@@ -96,10 +96,14 @@ namespace bhop::platform {
                                    std::span<const uint8_t>     input,
                                    std::span<uint8_t>           output) {
         // Encrypt data with AES-128-CCM and get the authentication tag
-        // input is the plaintext and output is the ciphertext
+        // input is the plaintext and output is the ciphertext.
+        // The ciphertext buffer is guaranteed be at least the size of the plaintext buffer
+        // That is, the plaintext buffer size takes priority
         { T::encrypt(key, nonce, aad, auth_tag_output, input, output) };
         // Returns true if the data is decrypted and authenticated successfully, false otherwise
         // input is the ciphertext and output is the plaintext
+        // The plaintext buffer is guaranteed be at least the size of the ciphertext buffer
+        // That is, the ciphertext buffer size takes priority
         { T::decrypt(key, nonce, aad, auth_tag_input, output, input) } -> std::same_as<bool>;
     };
 

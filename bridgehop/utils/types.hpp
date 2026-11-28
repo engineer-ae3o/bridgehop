@@ -17,7 +17,7 @@ namespace bhop::types {
         ERR_INVALID_SIZE,
         ERR_BUSY,
 
-        ERR_MESSAGE_TOO_LARGE,
+        ERR_NO_FREE_MESSAGE_SLOTS,
         ERR_INVALID_CREDENTIALS,
 
         ERR_CONTACT_ALREADY_EXISTS,
@@ -41,8 +41,8 @@ namespace bhop::types {
                 return "ERR_INVALID_STATE";
             case ERR_BUSY:
                 return "ERR_BUSY";
-            case ERR_MESSAGE_TOO_LARGE:
-                return "ERR_MESSAGE_TOO_LARGE";
+            case ERR_NO_FREE_MESSAGE_SLOTS:
+                return "ERR_NO_FREE_MESSAGE_SLOTS";
             case ERR_INVALID_CREDENTIALS:
                 return "ERR_INVALID_CREDENTIALS";
             case ERR_INVALID_SIZE:

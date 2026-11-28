@@ -300,7 +300,7 @@ namespace bhop::active {
             types::sha256_digest_t digest;
             sha256_t::hash(rederived_ed25519_pub_key, {}, digest);
 
-            // The device's node ID is the first 16 bytes of the SHA256 of the Ed25519 public key
+            // The device's node ID is the first 12 bytes of the SHA256 of the Ed25519 public key
             types::node_id_t rederived_node_id;
             std::memcpy(rederived_node_id.data(), digest.data(), rederived_node_id.size());
 
@@ -319,11 +319,7 @@ namespace bhop::active {
                 packet.size() > config::TRANSPORT_MTU_BYTES) {
                 return;
             }
-
             utils::scoped_lock_t lock(node->m_config.mutex);
-            if (!node->m_is_initialized) {
-                return;
-            }
 
             // Decide whether to drop the packet immediately or further process it
             if (utils::drop_or_cache_packet<sha256_t>(

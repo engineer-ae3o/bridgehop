@@ -131,18 +131,27 @@ namespace bhop::active {
         // Send a message to a peer. Opens a session if none exists with the peer
         // Returns the ID of the sent message while it pends for a message ack
         [[nodiscard]] std::expected<msg_id_t, types::error_t> send(const types::node_id_t&  peer,
-                                                                   std::span<const uint8_t> message) {
-            if (message.empty() || message.size() > config::MAX_MESSAGE_SIZE_BYTES) {
+                                                                   std::span<const uint8_t> user_msg) {
+            if (user_msg.empty() || user_msg.size() > config::MAX_MESSAGE_SIZE_BYTES) {
                 return std::unexpected(types::error_t::ERR_INVALID_SIZE);
             }
 
-            switch (get_session_state_with(peer)) {
+            const auto session_id = get_peer_session_id(peer);
+            if (session_id == std::nullopt) {
+                // No session exists with the peer
+                // If a session doesn't exist with the peer, try to open one before attempting to send
+                (void)open(peer);
+                // open is asynchronous, so it returns before the session is fully established.
+                // It takes the session to a pending state on success
+                return std::unexpected(types::error_t::ERR_SESSION_PENDING);
+            }
+
+            session_data_t& session = m_sessions[session_id.value()];
+            switch (session.normal.state) {
                 case state_t::NONE:
-                    // If a session doesn't exist with the peer, try to open one before attempting to send
-                    (void)open(peer);
-                    // open is asynchronous, so it returns before the session is fully established.
-                    // It takes the session to a pending state on success, so we fall through safely
-                    [[fallthrough]];
+                    // Already handled above. Unreachable
+                    __builtin_unreachable();
+                    return std::unexpected(types::error_t::ERR_SESSION_PENDING);
                 case state_t::PENDING:
                     // The event sink will let the application know when the session gets established
                     // or it fails so the application can retry to open a session or recall this function
@@ -152,11 +161,71 @@ namespace bhop::active {
                     break;
             }
 
-            // TODO: Encrypt message and send
-            (void)message;
-            (void)m_sessions;
+            // Find any free slot for storing this message's auth tag
+            std::optional<msg_id_t> free_msg_id = std::nullopt;
+            for (msg_id_t i = 0; i < config::MAX_MESSAGES_SEND_ALLOWED; i++) {
+                const auto& [tag, used] = session.pending_sent_messages[i];
+                if (!used) {
+                    free_msg_id = i;
+                    break;
+                }
+            }
+            if (free_msg_id == std::nullopt) {
+                // No free message slots
+                return std::unexpected(types::error_t::ERR_NO_FREE_MESSAGE_SLOTS);
+            }
 
-            return {};
+            // Build the AAD for this transmission
+            const types::aes_aad_data_t aad = {
+                .frame_byte   = constants::MESSAGE_DATA_PACKET_FRAME_BYTE,
+                .sender_id    = m_device_identity.node_id,
+                .target_id    = session.peer_id,
+                .send_counter = session.normal.send_counter,
+            };
+
+            // Type for the full message packet
+            struct [[__gnu__::__packed__]] message_packet_t {
+                packet::header_t header{};
+                packet::data_t   body{};
+                // The actual message
+                std::array<uint8_t, config::MAX_MESSAGE_SIZE_BYTES> data{};
+            };
+
+            // Build the message packet
+            message_packet_t message_packet = {
+                .header =
+                    {
+                        .hop_count        = (config::STARTING_HOP_COUNT << constants::HOP_COUNT_BIT_POS),
+                        .frame_byte       = constants::MESSAGE_DATA_PACKET_FRAME_BYTE,
+                        .sender_id_prefix = get_prefix(m_device_identity.node_id),
+                        .target_id_prefix = get_prefix(session.peer_id),
+                    },
+                .body =
+                    {
+                        .send_counter = session.normal.send_counter,
+                        .auth_tag     = {},
+                    },
+                .data = {},
+            };
+
+            // Encrypt the message and form the auth tag
+            aes_128_ccm_t::encrypt(
+                std::get<aes_keys_t>(session.normal.keys).send_key,
+                build_nonce(std::get<aes_keys_t>(session.normal.keys).send_iv, session.normal.send_counter),
+                aad,
+                message_packet.auth_tag,
+                user_msg,
+                message_packet.data);
+
+            // Increment the send counter before transmitting the message
+            // packet, save the message auth tag and mark the slot as used
+            session.normal.send_counter++;
+            session.pending_sent_messages[free_msg_id.value()] = std::pair{message_packet.auth_tag, true};
+
+            // Transmit the message packet
+            transmit_packet(utils::get_byte_span(message_packet));
+
+            return free_msg_id.value();
         }
 
         // Return true if packet was processed by us. false if the packet is to be relayed
@@ -322,15 +391,6 @@ namespace bhop::active {
                 }
             }
             return std::nullopt;
-        }
-
-        // Returns our state in a session with the given peer
-        state_t get_session_state_with(const types::node_id_t& peer) const {
-            const auto sid = get_peer_session_id(peer);
-            if (sid == std::nullopt) {
-                return state_t::NONE;
-            }
-            return m_sessions[sid.value()].normal.state;
         }
 
         // Searches for any available session slot. If none, evicts
@@ -501,7 +561,7 @@ namespace bhop::active {
                     },
             };
 
-            // No need to increment the close counter since the session is getting erased
+            // No need to increment the send counter since the session is getting erased
 
             // Transmit the close packet
             transmit_packet(utils::get_byte_span(close_packet));
