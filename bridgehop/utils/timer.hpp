@@ -54,10 +54,10 @@ namespace bhop {
                     // Derive the packet's ID and decrement the hop count
                     // For whatever reason, GCC treats calls to packet::get_header_of(...) as ambiguous
 #if defined(__cpp_lib_start_lifetime_as)
-                    packet::header_t* header = std::start_lifetime_as<packet::header_t>(slot.packet.data());
+                    auto* header = std::start_lifetime_as<packet::header_t>(slot.packet.data());
                     header->hop_count--;
 #else
-                    packet::header_t* header = std::launder(reinterpret_cast<header_t*>(slot.packet.data()));
+                    auto* header = std::launder(reinterpret_cast<packet::header_t*>(slot.packet.data()));
                     header->hop_count--;
 #endif
 
