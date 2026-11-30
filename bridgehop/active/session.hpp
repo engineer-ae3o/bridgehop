@@ -115,6 +115,9 @@ namespace bhop::active {
                         // Erase all state about this session and stop any running timers
                         m_node_timer.end_session_timer(sid);
                         system_t::secure_memset(utils::get_byte_span(m_sessions[sid]));
+
+                        // Inform the user through the sink that the session has been closed
+                        m_config.event_sink(m_config.arg, event_t::SESSION_CLOSED, session_close_t{peer, reason});
                         return types::error_t::ERR_OK;
                     } else {
                         return types::error_t::ERR_SESSION_PENDING;
@@ -124,6 +127,9 @@ namespace bhop::active {
                     // Session already exists in the established state with the peer
                     // We can send the close packet without any extra logic needed
                     close_session(sid, reason);
+
+                    // Inform the user through the sink that the session has been closed
+                    m_config.event_sink(m_config.arg, event_t::SESSION_CLOSED, session_close_t{peer, reason});
                     return types::error_t::ERR_OK;
             }
 
@@ -344,7 +350,7 @@ namespace bhop::active {
             // Send counter
             uint32_t send_counter{};
             // 64 bit receive sliding window and highest send counter value received
-            uint32_t higest_send_ctr{};
+            uint32_t highest_send_ctr{};
             uint64_t sliding_window{};
             // Time of last valid activity
             tick_type_t timestamp{};
@@ -359,7 +365,7 @@ namespace bhop::active {
             // Session keys
             session_keys_t keys{};
             // 64 bit receive sliding window and highest send counter value received
-            uint32_t higest_send_ctr{};
+            uint32_t highest_send_ctr{};
             uint64_t sliding_window{};
             // Time of last valid activity
             tick_type_t timestamp{};
@@ -599,6 +605,7 @@ namespace bhop::active {
         // Process the different packet types
         void handshake_initiate(std::span<const uint8_t> packet) {
             const auto* header = packet::get_header_of(packet);
+            const auto* body   = packet::get_handshake_body(packet);
 
             // Get the number of contacts we have saved that match the prefix of the sender
             const uint32_t num_prefixes = m_file_storage.get_num_contacts_matching_prefix(header->sender_id_prefix);
@@ -607,29 +614,111 @@ namespace bhop::active {
                 const auto peer = m_file_storage.get_full_id_from_prefix(header->sender_id_prefix, i);
 
                 // Check if we have any existing session with this peer
-                const auto sid = get_peer_session_id(peer);
-                if (sid == std::nullopt) {
+                const auto sesssion_id = get_peer_session_id(peer.node_id);
+                if (sesssion_id == std::nullopt) {
                     // This is a fresh handshake request for a new session.
-                    session_data_t session;
+
+                    // Check that the received handshake is greater than the one we have saved for this peer
+                    if (body->handshake_counter <= peer.handshake_counter) {
+                        break;
+                    }
+
+                    // Derive the node ID of the peer from their Ed25519 public key
+                    // Get the SHA256 of the Ed25519 public key
+                    types::sha256_digest_t digest{};
+                    sha256_t::hash(body->ed25519_pub_key, {}, digest);
+
+                    // The device's node ID is the first couple of bytes of the SHA256 of the Ed25519 public key
+                    types::node_id_t derived_peer_node_id;
+                    std::memcpy(derived_peer_node_id.data(), digest.data(), derived_peer_node_id.size());
+
+                    // Validate that the derived node ID of the peer matches what we have stored
+                    if (derived_peer_node_id != peer.node_id) {
+                        break;
+                    }
+
+                    // Validate the signature received
+                    const types::signed_initiator_data_t signed_data = {
+                        .frame_byte                  = header->frame_byte,
+                        .initiator_id                = peer.node_id,
+                        .responder_id                = m_device_identity.node_id,
+                        .initiator_handshake_counter = body->handshake_counter,
+                        .initiator_x25519_pub_key    = body->x25519_pub_key,
+                    };
+
+                    // Validate the received signature of the peer
+                    bool is_signature_valid = ed25519_t::verify_signature(
+                        body->ed25519_pub_key, utils::get_byte_span(signed_data), body->ed25519_signature);
+                    if (!is_signature_valid) {
+                        // Signature isn't valid for this peer and handshake. Try other peers matching the prefix
+                        break;
+                    }
+
+                    // Generate our X25519 key pair
+                    x25519_keys_t x25519;
+                    x25519_t::generate_keys(x25519.public_key, x25519.private_key);
+
+                    // Generate our shared secret with our peer
+                    x25519_t::get_shared_secret();
+
+                    // Derive our session keys and IVs since the signature is validated
+                    aes_keys_t aes_keys = {};
+
+                    // Craft our handshake response packet and transmit to our peer
+
+                    // Get a free session slot and save this new session
+                    const sid_t     new_sid         = get_new_session_id();
+                    session_data_t& session         = m_sessions[new_sid];
+                    session.peer_id                 = peer.node_id;
+                    session.normal.is_initiator     = false;
+                    session.normal.send_counter     = constants::SEND_COUNTER_STARTING_VALUE;
+                    session.normal.highest_send_ctr = 0;
+                    session.normal.sliding_window   = 0;
+                    session.normal.keys             = aes_keys;
+                    session.normal.state            = state_t::PENDING;
+                    session.normal.timestamp        = system_t::now_ms();
+
+                    // Save the new handshake counter received for this peer
+                    m_config.filesystem.write(types::file_t::CONTACTS,
+                                              utils::get_byte_span(body->handshake_counter),
+                                              m_file_storage.get_contact_byte_offset(peer.node_id) +
+                                                  sizeof(types::node_id_t));
+
+                    // TODO: Start the data packet pending timer
+
+                    return;
                 }
-                (void)packet;
+
+                // We have an existing session (pending or established) with this peer
             }
         }
 
         void handshake_respond(std::span<const uint8_t> packet) {
             (void)packet;
+
+            // Inform the user through the sink that a session has been opened
+            // m_config.event_sink(m_config.arg, event_t::SESSION_OPENED, peer);
         }
 
         void message_data(std::span<const uint8_t> packet) {
             (void)packet;
+
+            // Inform the user through the sink that we have received a message
+            // m_config.event_sink(m_config.arg, event_t::MESSAGE_RECEIVED, msg_recv_data_t{peer, message});
         }
 
         void message_ack(std::span<const uint8_t> packet) {
             (void)packet;
+
+            // Inform the user through the sink that our previously sent message has been confirmed
+            // m_config.event_sink(m_config.arg, event_t::MESSAGE_SENT, msg_send_event_t{peer, msg_id});
         }
 
         void session_close(std::span<const uint8_t> packet) {
             (void)packet;
+
+            // Inform the user through the sink that a session has been closed
+            // m_config.event_sink(m_config.arg, event_t::SESSION_CLOSED, session_close_t{peer, reason});
         }
     };
 

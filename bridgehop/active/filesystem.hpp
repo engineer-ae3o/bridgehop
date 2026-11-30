@@ -74,6 +74,13 @@ namespace bhop::active {
             return false;
         }
 
+        // Returns the byte offset of the given node in the contacts file
+        // It works because, for a given contact, the node ID is stored first then its handshake counter
+        uint32_t get_contact_byte_offset(const types::node_id_t& node_id) {
+            (void)node_id;
+            return 0;
+        }
+
         // These two are to be used together
         // This function returns the number of full IDs that start with this prefix
         uint32_t get_num_contacts_matching_prefix(const types::node_id_prefix_t& node_id_prefix) {
@@ -90,7 +97,7 @@ namespace bhop::active {
 
         // This function returns the full node ID from a given prefix using the
         // indices gotten from calling get_num_contacts_matching_prefix(...)
-        types::node_id_t get_full_id_from_prefix(const types::node_id_prefix_t& node_id_prefix, uint32_t idx) {
+        contact_slot_t get_full_id_from_prefix(const types::node_id_prefix_t& node_id_prefix, uint32_t idx) {
             (void)node_id_prefix;
             (void)idx;
             return {};

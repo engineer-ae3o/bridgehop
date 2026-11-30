@@ -298,7 +298,7 @@ Checks on a received handshake, in order:
 1. The sender prefix matches a contact, and the target prefix matches mine. From here on, the full 12 byte IDs are used (section 4.1).
 2. The handshake counter is higher than the last one saved for that sender.
 3. The first 12 bytes of SHA256(public key) equal the sender's full ID.
-4. The signature is valid, over the fields in section 5.2. For a responder type handshake, items 6 and 7 are taken from the initiator's own pending handshake (the counter and ephemeral key it sent), not from the packet.
+4. The signature is valid, over the fields in section 5.2.
 
 A responder type handshake is only checked if there is a pending handshake with that peer. Otherwise it is not processed (and is relayed, section 6).
 

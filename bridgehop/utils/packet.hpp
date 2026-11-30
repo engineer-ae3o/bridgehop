@@ -85,4 +85,28 @@ namespace bhop::packet {
 #endif
     }
 
+    [[nodiscard]] inline const handshake_t* get_handshake_body(std::span<const uint8_t> packet) {
+#if defined(__cpp_lib_start_lifetime_as)
+        return std::start_lifetime_as<handshake_t>(packet.data() + sizeof(header_t));
+#else
+        return std::launder(reinterpret_cast<const handshake_t*>(packet.data()));
+#endif
+    }
+
+    [[nodiscard]] inline const close_t* get_close_body(std::span<const uint8_t> packet) {
+#if defined(__cpp_lib_start_lifetime_as)
+        return std::start_lifetime_as<close_t>(packet.data() + sizeof(header_t));
+#else
+        return std::launder(reinterpret_cast<const close_t*>(packet.data()));
+#endif
+    }
+
+    [[nodiscard]] inline const message_ack_t* get_message_ack_body(std::span<const uint8_t> packet) {
+#if defined(__cpp_lib_start_lifetime_as)
+        return std::start_lifetime_as<message_ack_t>(packet.data() + sizeof(header_t));
+#else
+        return std::launder(reinterpret_cast<const message_ack_t*>(packet.data()));
+#endif
+    }
+
 } // namespace bhop::packet
