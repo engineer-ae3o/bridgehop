@@ -350,10 +350,12 @@ namespace bhop::active {
             // Send counter
             uint32_t send_counter{};
             // 64 bit receive sliding window and highest send counter value received
-            uint32_t highest_send_ctr{};
+            uint32_t highest_send_ctr_seen{};
             uint64_t sliding_window{};
             // Time of last valid activity
             tick_type_t timestamp{};
+            // Initiating handshake counter used in the signing process
+            uint64_t starting_handshake_counter{};
         };
 
         // A tentative session before being promoted to an established session
@@ -365,7 +367,7 @@ namespace bhop::active {
             // Session keys
             session_keys_t keys{};
             // 64 bit receive sliding window and highest send counter value received
-            uint32_t highest_send_ctr{};
+            uint32_t highest_send_ctr_seen{};
             uint64_t sliding_window{};
             // Time of last valid activity
             tick_type_t timestamp{};
@@ -526,13 +528,6 @@ namespace bhop::active {
                     },
             };
 
-            // Increment and save the handshake counter before transmission
-            m_device_identity.handshake_counter++;
-            m_config.filesystem.write(types::file_t::CONFIG,
-                                      {reinterpret_cast<const uint8_t*>(&m_device_identity.handshake_counter),
-                                       sizeof(m_device_identity.handshake_counter)},
-                                      offsetof(config_file_t, handshake_counter));
-
             // Transmit the handshake packet
             transmit_packet(utils::get_byte_span(handshake_packet));
 
@@ -540,6 +535,18 @@ namespace bhop::active {
             session.normal.timestamp = system_t::now_ms();
             session.normal.keys      = x25519;
             session.normal.state     = state_t::PENDING;
+
+            // Our handshake counter value used to create the signature. It is used because
+            // by the time we receive a response from our peer, the value of the handshake
+            // counter could have drifted. It is only needed/used when initiating.
+            session.normal.starting_handshake_counter = m_device_identity.handshake_counter;
+
+            // Increment and save our handshake counter
+            m_device_identity.handshake_counter++;
+            m_config.filesystem.write(types::file_t::CONFIG,
+                                      {reinterpret_cast<const uint8_t*>(&m_device_identity.handshake_counter),
+                                       sizeof(m_device_identity.handshake_counter)},
+                                      offsetof(config_file_t, handshake_counter));
 
             // TODO: Start the handshake timeout timer
         }
@@ -637,8 +644,8 @@ namespace bhop::active {
                         break;
                     }
 
-                    // Validate the signature received
-                    const types::signed_initiator_data_t signed_data = {
+                    // Construct the signature data for verification
+                    const types::signed_initiator_data_t signed_initiator_data = {
                         .frame_byte                  = header->frame_byte,
                         .initiator_id                = peer.node_id,
                         .responder_id                = m_device_identity.node_id,
@@ -647,36 +654,92 @@ namespace bhop::active {
                     };
 
                     // Validate the received signature of the peer
-                    bool is_signature_valid = ed25519_t::verify_signature(
-                        body->ed25519_pub_key, utils::get_byte_span(signed_data), body->ed25519_signature);
+                    const bool is_signature_valid = ed25519_t::verify_signature(
+                        body->ed25519_pub_key, utils::get_byte_span(signed_initiator_data), body->ed25519_signature);
                     if (!is_signature_valid) {
                         // Signature isn't valid for this peer and handshake. Try other peers matching the prefix
                         break;
                     }
 
-                    // Generate our X25519 key pair
-                    x25519_keys_t x25519;
+                    // Generate our X25519 key pair and derive the shared secret
+                    x25519_keys_t       x25519;
+                    types::x25519_key_t shared_secret;
                     x25519_t::generate_keys(x25519.public_key, x25519.private_key);
 
-                    // Generate our shared secret with our peer
-                    x25519_t::get_shared_secret();
-
-                    // Derive our session keys and IVs since the signature is validated
-                    aes_keys_t aes_keys = {};
+                    if (!x25519_t::get_shared_secret(body->x25519_pub_key, x25519.private_key, shared_secret)) {
+                        // Invalid output from the keys
+                        break;
+                    }
 
                     // Craft our handshake response packet and transmit to our peer
+                    // Get the data to be signed with our Ed25519 keys
+                    const types::signed_responder_data_t signed_responder_data = {
+                        .frame_byte                  = constants::HANDSHAKE_RESPONSE_PACKET_FRAME_BYTE,
+                        .initiator_id                = peer.node_id,
+                        .responder_id                = m_device_identity.node_id,
+                        .initiator_handshake_counter = body->handshake_counter,
+                        .responder_handshake_counter = m_device_identity.handshake_counter,
+                        .initiator_x25519_pub_key    = body->x25519_pub_key,
+                        .responder_x25519_pub_key    = x25519.public_key,
+                    };
+
+                    // Generate our Ed25519 signature
+                    types::ed25519_signature_t ed25519_signature;
+                    ed25519_t::generate_signature(
+                        m_device_identity.ed25519_seed, utils::get_byte_span(signed_responder_data), ed25519_signature);
+
+                    // Type for the full handshake packet
+                    struct [[__gnu__::__packed__]] handshake_packet_t {
+                        packet::header_t    header{};
+                        packet::handshake_t body{};
+                    };
+                    static_assert(sizeof(handshake_packet_t) == constants::HANDSHAKE_FULL_PACKET_SIZE);
+
+                    // Build the handshake packet
+                    const handshake_packet_t handshake_packet = {
+                        .header =
+                            {
+                                .hop_count        = (config::STARTING_HOP_COUNT << constants::HOP_COUNT_BIT_POS),
+                                .frame_byte       = constants::HANDSHAKE_RESPONSE_PACKET_FRAME_BYTE,
+                                .sender_id_prefix = get_prefix(m_device_identity.node_id),
+                                .target_id_prefix = get_prefix(peer.node_id),
+                            },
+                        .body =
+                            {
+                                .handshake_counter = m_device_identity.handshake_counter,
+                                .x25519_pub_key    = x25519.public_key,
+                                .ed25519_signature = ed25519_signature,
+                                .ed25519_pub_key   = m_device_identity.ed25519_pub_key,
+                            },
+                    };
+
+                    // Erase the X25519 keys
+                    system_t::secure_memset(utils::get_byte_span(x25519));
+
+                    // Transmit the handshake packet
+                    transmit_packet(utils::get_byte_span(handshake_packet));
+
+                    // TODO: Derive our session keys and IVs since we now have the shared secret
+                    aes_keys_t aes_keys;
 
                     // Get a free session slot and save this new session
-                    const sid_t     new_sid         = get_new_session_id();
-                    session_data_t& session         = m_sessions[new_sid];
-                    session.peer_id                 = peer.node_id;
-                    session.normal.is_initiator     = false;
-                    session.normal.send_counter     = constants::SEND_COUNTER_STARTING_VALUE;
-                    session.normal.highest_send_ctr = 0;
-                    session.normal.sliding_window   = 0;
-                    session.normal.keys             = aes_keys;
-                    session.normal.state            = state_t::PENDING;
-                    session.normal.timestamp        = system_t::now_ms();
+                    const sid_t     new_sid              = get_new_session_id();
+                    session_data_t& session              = m_sessions[new_sid];
+                    session.peer_id                      = peer.node_id;
+                    session.normal.is_initiator          = false;
+                    session.normal.send_counter          = constants::SEND_COUNTER_STARTING_VALUE;
+                    session.normal.highest_send_ctr_seen = 0;
+                    session.normal.sliding_window        = 0;
+                    session.normal.keys                  = aes_keys;
+                    session.normal.state                 = state_t::PENDING;
+                    session.normal.timestamp             = system_t::now_ms();
+
+                    // Increment and save our handshake counter
+                    m_device_identity.handshake_counter++;
+                    m_config.filesystem.write(types::file_t::CONFIG,
+                                              {reinterpret_cast<const uint8_t*>(&m_device_identity.handshake_counter),
+                                               sizeof(m_device_identity.handshake_counter)},
+                                              offsetof(config_file_t, handshake_counter));
 
                     // Save the new handshake counter received for this peer
                     m_config.filesystem.write(types::file_t::CONTACTS,
@@ -690,6 +753,7 @@ namespace bhop::active {
                 }
 
                 // We have an existing session (pending or established) with this peer
+                // If we are pending and receive a new hand
             }
         }
 

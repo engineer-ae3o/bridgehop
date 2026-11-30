@@ -3,7 +3,6 @@
 
 #include <limits>
 #include <cstdint>
-#include <string_view>
 
 
 namespace bhop::constants {
@@ -15,8 +14,14 @@ namespace bhop::constants {
 
 
     // Protocol version
-    constexpr inline uint32_t         BRIDGEHOP_VERSION     = 1;
-    constexpr inline std::string_view BRIDGEHOP_VERSION_STR = "v0.6.0";
+    constexpr inline uint32_t BRIDGEHOP_VERSION = 1;
+
+    // The version of this library as its being implemented
+    constexpr inline uint32_t BRIDGEHOP_VERSION_MAJOR = 0;
+    constexpr inline uint32_t BRIDGEHOP_VERSION_MINOR = 6;
+    constexpr inline uint32_t BRIDGEHOP_VERSION_PATCH = 0;
+
+    constexpr inline const char* BRIDGEHOP_VERSION_STR = "v0.6.0";
 
     // Bit positions of the various fields in the hop count field of the packet header
     constexpr inline uint32_t HOP_COUNT_BIT_POS  = 0;
@@ -67,7 +72,10 @@ namespace bhop::constants {
     constexpr inline uint32_t AES_KEY_LEN_BYTES      = 128 / 8;
     constexpr inline uint32_t AES_NONCE_LEN_BYTES    = 12;
     constexpr inline uint32_t AES_AUTH_TAG_LEN_BYTES = 8;
-    constexpr inline uint32_t HKDF_OUTPUT_LEN_BYTES  = (AES_KEY_LEN_BYTES * 2) + (AES_NONCE_LEN_BYTES * 2);
+
+    // SHA256-HKDF output length and info string
+    constexpr inline uint32_t    HKDF_OUTPUT_LEN_BYTES   = (AES_KEY_LEN_BYTES * 2) + (AES_NONCE_LEN_BYTES * 2);
+    constexpr inline const char* BRIDGEHOP_HKDF_INFO_STR = "BridgeHop-V1";
 
     // Assymetric crypto keys and signature sizes. Covers the public and private keys
     constexpr inline uint32_t X25519_KEY_LEN_BYTES             = 32;
