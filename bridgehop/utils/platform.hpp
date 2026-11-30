@@ -146,12 +146,12 @@ namespace bhop::platform {
                               std::span<const uint8_t>   salt,
                               types::sha256_digest_t&    digest,
                               const types::x25519_key_t& ikm,
-                              const char*                info_str,
+                              std::span<const uint8_t>   info,
                               types::sha256_hkdf_t&      hkdf_output) {
         // Hash data with SHA256
         { T::hash(data, salt, digest) };
         // Expand the X25519 shared secret into the data to serve as the session keys
-        { T::hkdf(ikm, info_str, salt, hkdf_output) };
+        { T::hkdf(ikm, info, salt, hkdf_output) };
     };
 
     // Used so systems with 32 bit system ticks don't implicitly promote to uint64_t
