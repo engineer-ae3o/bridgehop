@@ -28,7 +28,7 @@ namespace bhop::packet {
         types::ed25519_key_t       ed25519_pub_key{};   // Sender's long term EdDSA public key
     };
 
-    struct [[__gnu__::__packed__, __gnu__::__may_alias__]] data_t {
+    struct [[__gnu__::__packed__, __gnu__::__may_alias__]] message_data_t {
         uint32_t              send_counter{}; // Sender 4 byte session counter
         types::aes_auth_tag_t auth_tag{};     // Authentication tag
         // Remaining data is the variable length ciphertext
@@ -48,7 +48,7 @@ namespace bhop::packet {
 
     static_assert(sizeof(header_t) == constants::HEADER_PACKET_SIZE);
     static_assert(sizeof(handshake_t) == constants::HANDSHAKE_PACKET_SIZE);
-    static_assert(sizeof(data_t) == constants::DATA_PACKET_SIZE);
+    static_assert(sizeof(message_data_t) == constants::DATA_PACKET_SIZE);
     static_assert(sizeof(message_ack_t) == constants::MESSAGE_ACK_PACKET_SIZE);
     static_assert(sizeof(close_t) == constants::CLOSE_PACKET_SIZE);
 
@@ -58,15 +58,12 @@ namespace bhop::packet {
         HANDSHAKE_INITIATE = 1,
         HANDSHAKE_RESPOND  = 2,
         MESSAGE_ACK        = 3,
-        CLOSE_SESSION      = 4,
+        SESSION_CLOSE      = 4,
     };
 
     // Returns a pointer to the header of a given packet. Also checks the length
     // of the packet and makes sure its at least the size of the packet header.
     [[nodiscard]] inline header_t* get_header_of(std::span<uint8_t> packet) {
-        if (packet.size() < sizeof(header_t)) {
-            return nullptr;
-        }
 #if defined(__cpp_lib_start_lifetime_as)
         return std::start_lifetime_as<header_t>(packet.data());
 #else
@@ -75,9 +72,6 @@ namespace bhop::packet {
     }
 
     [[nodiscard]] inline const header_t* get_header_of(std::span<const uint8_t> packet) {
-        if (packet.size() < sizeof(header_t)) {
-            return nullptr;
-        }
 #if defined(__cpp_lib_start_lifetime_as)
         return std::start_lifetime_as<header_t>(packet.data());
 #else
@@ -85,11 +79,12 @@ namespace bhop::packet {
 #endif
     }
 
+    // Return pointers to the body of the different packet types
     [[nodiscard]] inline const handshake_t* get_handshake_body(std::span<const uint8_t> packet) {
 #if defined(__cpp_lib_start_lifetime_as)
         return std::start_lifetime_as<handshake_t>(packet.data() + sizeof(header_t));
 #else
-        return std::launder(reinterpret_cast<const handshake_t*>(packet.data()));
+        return std::launder(reinterpret_cast<const handshake_t*>(packet.data() + sizeof(header_t)));
 #endif
     }
 
@@ -97,7 +92,7 @@ namespace bhop::packet {
 #if defined(__cpp_lib_start_lifetime_as)
         return std::start_lifetime_as<close_t>(packet.data() + sizeof(header_t));
 #else
-        return std::launder(reinterpret_cast<const close_t*>(packet.data()));
+        return std::launder(reinterpret_cast<const close_t*>(packet.data() + sizeof(header_t)));
 #endif
     }
 
@@ -105,8 +100,21 @@ namespace bhop::packet {
 #if defined(__cpp_lib_start_lifetime_as)
         return std::start_lifetime_as<message_ack_t>(packet.data() + sizeof(header_t));
 #else
-        return std::launder(reinterpret_cast<const message_ack_t*>(packet.data()));
+        return std::launder(reinterpret_cast<const message_ack_t*>(packet.data() + sizeof(header_t)));
 #endif
+    }
+
+    [[nodiscard]] inline const message_data_t* get_message_body(std::span<const uint8_t> packet) {
+#if defined(__cpp_lib_start_lifetime_as)
+        return std::start_lifetime_as<message_data_t>(packet.data() + sizeof(header_t));
+#else
+        return std::launder(reinterpret_cast<const message_data_t*>(packet.data() + sizeof(header_t)));
+#endif
+    }
+
+    [[nodiscard]] inline std::span<const uint8_t> get_message_data(std::span<const uint8_t> packet) {
+        return {packet.data() + (sizeof(header_t) + sizeof(message_data_t)),
+                packet.size() - (sizeof(header_t) + sizeof(message_data_t))};
     }
 
 } // namespace bhop::packet

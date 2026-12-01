@@ -46,13 +46,6 @@ namespace bhop::utils {
                                                    dedupe::cache_t<system_t, N>& cache,
                                                    uint32_t&                     debug_counter,
                                                    const types::sha256_salt_t&   salt) {
-        const auto* header = packet::get_header_of(packet);
-        if (header == nullptr) {
-            // The packet's length is less than a header's length. Invalid payload. Drop
-            debug_counter++;
-            return true;
-        }
-
         // Derive the packet's ID
         const auto packet_id = get_packet_id<sha256_t>(packet, salt);
 
@@ -81,14 +74,9 @@ namespace bhop::utils {
                              node_timer_t<mutex_t, timers_t, transport_t, is_active_node>& node_timer,
                              dedupe::cache_t<system, N>&                                   cache,
                              const types::sha256_salt_t&                                   salt) {
-        const auto* header = packet::get_header_of(packet);
-        if (header == nullptr) {
-            // Invalid header. Drop
-            return;
-        }
-
         // Check the hop count of the packet before attemptig to relay it
-        if (((header->hop_count >> constants::HOP_COUNT_BIT_POS) & constants::HOP_COUNT_BIT_MASK) == 0) {
+        if (((packet::get_header_of(packet)->hop_count >> constants::HOP_COUNT_BIT_POS) &
+             constants::HOP_COUNT_BIT_MASK) == 0) {
             // Packet's TTL (hop count) is 0. Drop
             return;
         }

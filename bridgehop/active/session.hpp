@@ -113,23 +113,27 @@ namespace bhop::active {
                     // sessions not be allowed to send any packets
                     if (forcefully_drop) {
                         // Erase all state about this session and stop any running timers
+                        const types::node_id_t peer_id = peer;
                         m_node_timer.end_session_timer(sid);
                         system_t::secure_memset(utils::get_byte_span(m_sessions[sid]));
 
                         // Inform the user through the sink that the session has been closed
-                        m_config.event_sink(m_config.arg, event_t::SESSION_CLOSED, session_close_t{peer, reason});
+                        m_config.event_sink(m_config.arg, event_t::SESSION_CLOSED, session_close_t{peer_id, reason});
                         return types::error_t::ERR_OK;
                     } else {
+                        // Return an error since we cannot send a close
+                        // packet to our peer in a pending session
                         return types::error_t::ERR_SESSION_PENDING;
                     }
 
                 case state_t::ESTABLISHED:
                     // Session already exists in the established state with the peer
                     // We can send the close packet without any extra logic needed
+                    const types::node_id_t peer_id = peer;
                     close_session(sid, reason);
 
                     // Inform the user through the sink that the session has been closed
-                    m_config.event_sink(m_config.arg, event_t::SESSION_CLOSED, session_close_t{peer, reason});
+                    m_config.event_sink(m_config.arg, event_t::SESSION_CLOSED, session_close_t{peer_id, reason});
                     return types::error_t::ERR_OK;
             }
 
@@ -172,8 +176,7 @@ namespace bhop::active {
             // Find any free slot for storing this message's auth tag
             std::optional<msg_id_t> free_msg_id = std::nullopt;
             for (msg_id_t i = 0; i < config::MAX_MESSAGES_SEND_ALLOWED; i++) {
-                const auto& [tag, used] = session.pending_sent_messages[i];
-                if (!used) {
+                if (session.pending_sent_messages[i].is_slot_used) {
                     free_msg_id = i;
                     break;
                 }
@@ -193,8 +196,8 @@ namespace bhop::active {
 
             // Type for the full message packet
             struct [[__gnu__::__packed__]] message_packet_t {
-                packet::header_t header{};
-                packet::data_t   body{};
+                packet::header_t       header{};
+                packet::message_data_t body{};
                 // The actual message
                 std::array<uint8_t, config::MAX_MESSAGE_SIZE_BYTES> data{};
             };
@@ -230,7 +233,11 @@ namespace bhop::active {
             // tag and mark the slot as used
             session.normal.send_counter++;
             session.normal.timestamp                           = system_t::now_ms();
-            session.pending_sent_messages[free_msg_id.value()] = std::pair{message_packet.body.auth_tag, true};
+            session.pending_sent_messages[free_msg_id.value()] = {
+                .is_slot_used = true,
+                .auth_tag     = message_packet.body.auth_tag,
+                .time_of_send = system_t::now_ms(),
+            };
 
             // Transmit the message packet
             transmit_packet({reinterpret_cast<const uint8_t*>(&message_packet),
@@ -242,10 +249,6 @@ namespace bhop::active {
         // Return true if packet was processed by us. false if the packet is to be relayed
         [[nodiscard]] bool is_packet_for_us(std::span<const uint8_t> packet) {
             const auto* header = packet::get_header_of(packet);
-            if (header == nullptr) {
-                // Invalid header to us. Relay
-                return false;
-            }
 
             // We only support communication to only v1 devices
             if (((header->frame_byte >> constants::VERSION_BIT_POS) & constants::VERSION_BIT_MASK) !=
@@ -290,7 +293,7 @@ namespace bhop::active {
                         return false;
                     }
                     break;
-                case CLOSE_SESSION:
+                case SESSION_CLOSE:
                     if (packet.size() != constants::CLOSE_FULL_PACKET_SIZE) {
                         return false;
                     }
@@ -373,6 +376,12 @@ namespace bhop::active {
             tick_type_t timestamp{};
         };
 
+        struct pending_message_t {
+            bool                  is_slot_used{};
+            types::aes_auth_tag_t auth_tag{};
+            tick_type_t           time_of_send{};
+        };
+
         // Complete data needed for a session
         struct session_data_t {
             // ID of the node we have this session with
@@ -383,8 +392,7 @@ namespace bhop::active {
 
             // Table of pending sent messages (waiting for an ACK), its auth tag
             // and which slots have been used. Indexed using the message ID
-            std::array<std::pair<types::aes_auth_tag_t, bool>, config::MAX_MESSAGES_SEND_ALLOWED>
-                pending_sent_messages{};
+            std::array<pending_message_t, config::MAX_MESSAGES_SEND_ALLOWED> pending_sent_messages{};
 
             // Session data for normal and tentative sessions
             normal_session_t    normal{};
@@ -447,31 +455,24 @@ namespace bhop::active {
         }
 
         // Process a packet sent to us
-        [[nodiscard]] bool process_packet(std::span<const uint8_t> packet) {
+        bool process_packet(std::span<const uint8_t> packet) {
             const auto* header      = packet::get_header_of(packet);
             const auto  packet_type = static_cast<packet::type_t>(
                 (header->frame_byte >> constants::PACKET_TYPE_BIT_POS) & constants::PACKET_TYPE_BIT_MASK);
-
             switch (packet_type) {
-                using enum packet::type_t;
-                case MESSAGE_DATA:
-                    message_data(packet);
-                    break;
-                case HANDSHAKE_INITIATE:
-                    handshake_initiate(packet);
-                    break;
-                case HANDSHAKE_RESPOND:
-                    handshake_respond(packet);
-                    break;
-                case MESSAGE_ACK:
-                    message_ack(packet);
-                    break;
-                case CLOSE_SESSION:
-                    session_close(packet);
-                    break;
+                case packet::type_t::MESSAGE_DATA:
+                    return handler_message_data(packet);
+                case packet::type_t::HANDSHAKE_INITIATE:
+                    return handler_handshake_initiate(packet);
+                case packet::type_t::HANDSHAKE_RESPOND:
+                    return handler_handshake_respond(packet);
+                case packet::type_t::MESSAGE_ACK:
+                    return handler_message_ack(packet);
+                case packet::type_t::SESSION_CLOSE:
+                    return handler_session_close(packet);
+                default:
+                    return false;
             }
-
-            return true;
         }
 
         // Opens a session with a peer and leaves its state at the pending state
@@ -528,6 +529,13 @@ namespace bhop::active {
                     },
             };
 
+            // Increment and save our handshake counter before transmission
+            m_device_identity.handshake_counter++;
+            m_config.filesystem.write(types::file_t::CONFIG,
+                                      {reinterpret_cast<const uint8_t*>(&m_device_identity.handshake_counter),
+                                       sizeof(m_device_identity.handshake_counter)},
+                                      offsetof(config_file_t, handshake_counter));
+
             // Transmit the handshake packet
             transmit_packet(utils::get_byte_span(handshake_packet));
 
@@ -539,14 +547,10 @@ namespace bhop::active {
             // Our handshake counter value used to create the signature. It is used because
             // by the time we receive a response from our peer, the value of the handshake
             // counter could have drifted. It is only needed/used when initiating.
-            session.normal.starting_handshake_counter = m_device_identity.handshake_counter;
+            session.normal.starting_handshake_counter = m_device_identity.handshake_counter--;
 
-            // Increment and save our handshake counter
-            m_device_identity.handshake_counter++;
-            m_config.filesystem.write(types::file_t::CONFIG,
-                                      {reinterpret_cast<const uint8_t*>(&m_device_identity.handshake_counter),
-                                       sizeof(m_device_identity.handshake_counter)},
-                                      offsetof(config_file_t, handshake_counter));
+            // Erase the X25519 keys
+            system_t::secure_memset(utils::get_byte_span(x25519));
 
             // TODO: Start the handshake timeout timer
         }
@@ -604,13 +608,22 @@ namespace bhop::active {
             // Transmit the close packet
             transmit_packet(utils::get_byte_span(close_packet));
 
+            // Report all messages waiting for confirmation as failed
+            for (msg_id_t i = 0; i < config::MAX_MESSAGES_SEND_ALLOWED; i++) {
+                if (session.pending_sent_messages[i].is_slot_used) {
+                    // Inform the user through the sink that this pending message has failed to be confirmed
+                    m_config.event_sink(
+                        m_config.arg, event_t::MESSAGE_SEND_FAILED, msg_send_event_t{session.peer_id, i});
+                }
+            }
+
             // Erase all state about this session and stop any running timers
             m_node_timer.end_session_timer(sid);
             system_t::secure_memset(utils::get_byte_span(session));
         }
 
         // Process the different packet types
-        void handshake_initiate(std::span<const uint8_t> packet) {
+        bool handler_handshake_initiate(std::span<const uint8_t> packet) {
             const auto* header = packet::get_header_of(packet);
             const auto* body   = packet::get_handshake_body(packet);
 
@@ -627,7 +640,7 @@ namespace bhop::active {
 
                     // Check that the received handshake is greater than the one we have saved for this peer
                     if (body->handshake_counter <= peer.handshake_counter) {
-                        break;
+                        continue;
                     }
 
                     // Derive the node ID of the peer from their Ed25519 public key
@@ -641,7 +654,7 @@ namespace bhop::active {
 
                     // Validate that the derived node ID of the peer matches what we have stored
                     if (derived_peer_node_id != peer.node_id) {
-                        break;
+                        continue;
                     }
 
                     // Construct the signature data for verification
@@ -658,7 +671,7 @@ namespace bhop::active {
                         body->ed25519_pub_key, utils::get_byte_span(signed_initiator_data), body->ed25519_signature);
                     if (!is_signature_valid) {
                         // Signature isn't valid for this peer and handshake. Try other peers matching the prefix
-                        break;
+                        continue;
                     }
 
                     // Generate our X25519 key pair and derive the shared secret
@@ -668,7 +681,7 @@ namespace bhop::active {
 
                     if (!x25519_t::get_shared_secret(body->x25519_pub_key, x25519.private_key, shared_secret)) {
                         // Invalid output from the keys
-                        break;
+                        continue;
                     }
 
                     // Craft our handshake response packet and transmit to our peer
@@ -716,6 +729,19 @@ namespace bhop::active {
                     // Erase the X25519 keys
                     system_t::secure_memset(utils::get_byte_span(x25519));
 
+                    // Increment and save our handshake counter before transmission
+                    m_device_identity.handshake_counter++;
+                    m_config.filesystem.write(types::file_t::CONFIG,
+                                              {reinterpret_cast<const uint8_t*>(&m_device_identity.handshake_counter),
+                                               sizeof(m_device_identity.handshake_counter)},
+                                              offsetof(config_file_t, handshake_counter));
+
+                    // Save the new handshake counter received for this peer before transmission
+                    m_config.filesystem.write(types::file_t::CONTACTS,
+                                              utils::get_byte_span(body->handshake_counter),
+                                              m_file_storage.get_contact_byte_offset(peer.node_id) +
+                                                  sizeof(types::node_id_t));
+
                     // Transmit the handshake packet
                     transmit_packet(utils::get_byte_span(handshake_packet));
 
@@ -734,55 +760,53 @@ namespace bhop::active {
                     session.normal.state                 = state_t::PENDING;
                     session.normal.timestamp             = system_t::now_ms();
 
-                    // Increment and save our handshake counter
-                    m_device_identity.handshake_counter++;
-                    m_config.filesystem.write(types::file_t::CONFIG,
-                                              {reinterpret_cast<const uint8_t*>(&m_device_identity.handshake_counter),
-                                               sizeof(m_device_identity.handshake_counter)},
-                                              offsetof(config_file_t, handshake_counter));
-
-                    // Save the new handshake counter received for this peer
-                    m_config.filesystem.write(types::file_t::CONTACTS,
-                                              utils::get_byte_span(body->handshake_counter),
-                                              m_file_storage.get_contact_byte_offset(peer.node_id) +
-                                                  sizeof(types::node_id_t));
-
                     // TODO: Start the data packet pending timer
 
-                    return;
+                    return true;
                 }
 
                 // We have an existing session (pending or established) with this peer
-                // If we are pending and receive a new hand
+
+                return true;
             }
+
+            return false;
         }
 
-        void handshake_respond(std::span<const uint8_t> packet) {
+        bool handler_handshake_respond(std::span<const uint8_t> packet) {
             (void)packet;
 
             // Inform the user through the sink that a session has been opened
             // m_config.event_sink(m_config.arg, event_t::SESSION_OPENED, peer);
+
+            return true;
         }
 
-        void message_data(std::span<const uint8_t> packet) {
+        bool handler_message_data(std::span<const uint8_t> packet) {
             (void)packet;
 
             // Inform the user through the sink that we have received a message
             // m_config.event_sink(m_config.arg, event_t::MESSAGE_RECEIVED, msg_recv_data_t{peer, message});
+
+            return true;
         }
 
-        void message_ack(std::span<const uint8_t> packet) {
+        bool handler_message_ack(std::span<const uint8_t> packet) {
             (void)packet;
 
             // Inform the user through the sink that our previously sent message has been confirmed
             // m_config.event_sink(m_config.arg, event_t::MESSAGE_SENT, msg_send_event_t{peer, msg_id});
+
+            return true;
         }
 
-        void session_close(std::span<const uint8_t> packet) {
+        bool handler_session_close(std::span<const uint8_t> packet) {
             (void)packet;
 
             // Inform the user through the sink that a session has been closed
             // m_config.event_sink(m_config.arg, event_t::SESSION_CLOSED, session_close_t{peer, reason});
+
+            return true;
         }
     };
 
