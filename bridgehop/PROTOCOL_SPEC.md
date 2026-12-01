@@ -288,7 +288,7 @@ They have different meanings depending on who initiated the session.
 1. A handshake is started because the application wants to send a message. Before starting one, a node looks for an established session with the target. If one exists, it uses it. Otherwise, the library attempts to open a session, reports the pending state of the session to the application, and later on, informs the application if the session could be setup or not. The application can then decide to try to resend the message or reopen the session. (if it failed to open)
 2. The initiator makes a new X25519 key pair. It takes its handshake counter, saves the counter plus one to its filesystem, then signs and sends a handshake packet of the initiator type with the value it took. The session is pending. (A new node therefore sends 1 in its first handshake.)
 3. The responder checks the handshake (see below). If it passes, it makes its own key pair, derives the keys, takes its own handshake counter and saves the counter plus one to its filesystem, then sends a signed handshake packet of the responder type with the value it took. The session is tentative. The existing session with this peer, if any, stays in force (section 7.4).
-4. The initiator checks the response (a responder type handshake from the peer it has a pending session with, addressed to it, see below), derives the keys, and the session is established. It then sends the held message as its first data packet.
+4. The initiator checks the response (a responder type handshake from the peer it has a pending session with, addressed to it, see below), derives the keys, and the session is established. The library informs the application that the session is open, and the application can now send messages on it. The library never holds or sends a message by itself.
 5. The responder checks the first data packet under the new keys. When the tag passes, the session is established (section 7.4).
 
 Both handshake counters are saved to the filesystem before the handshake packet is sent, so a value is never used twice, even after a power loss.
@@ -296,13 +296,14 @@ Both handshake counters are saved to the filesystem before the handshake packet 
 Checks on a received handshake, in order:
 
 1. The sender prefix matches a contact, and the target prefix matches mine. From here on, the full 12 byte IDs are used (section 4.1).
-2. The handshake counter is higher than the last one saved for that sender.
-3. The first 12 bytes of SHA256(public key) equal the sender's full ID.
-4. The signature is valid, over the fields in section 5.2.
+2. For a handshake of the initiator type, the handshake rate limit interval (section 7.7) has passed since the last handshake from that sender was accepted.
+3. The handshake counter is higher than the last one saved for that sender.
+4. The first 12 bytes of SHA256(public key) equal the sender's full ID.
+5. The signature is valid, over the fields in section 5.2.
 
 A responder type handshake is only checked if there is a pending handshake with that peer. Otherwise it is not processed (and is relayed, section 6).
 
-The new handshake counter is saved to the contact's record only after all four checks pass. Failed checks drop the packet silently and no state changes. Failing the checks does not stop the packet from being relayed.
+The new handshake counter is saved to the contact's record, and the time of acceptance is recorded for the rate limit, only after all five checks pass. A handshake that fails a check does not start the rate limit interval. Failed checks drop the packet silently and no state changes. Failing the checks does not stop the packet from being relayed.
 
 **Starting values.** A node's own handshake counter starts at 1 (section 4). The counter saved for a contact starts at 0 when the node saves the contact. The first time A handshakes with B it sends 1, B has 0 saved for A, so the handshake proceeds as normal. If every node started at 0, two nodes would each see the other's counter as not greater than 0.
 
@@ -310,9 +311,9 @@ The new handshake counter is saved to the contact's record only after all four c
 
 **Key derivation**
 
-1. Shared secret = X25519(their ephemeral public key, my ephemeral private key).
+1. Shared secret = X25519(their ephemeral public key, my ephemeral private key). If the shared secret is all zeros, the handshake MUST be rejected: the packet is dropped, no session state is created or changed, and no reply is sent. Where the rejected packet was a responder handshake, the initiator's pending session stays pending until the handshake timeout. A rejected handshake does not stop the packet from being relayed.
 2. HKDF extract: salt is the initiator's handshake counter followed by the responder's handshake counter, byte appended in order. Input key material is the shared secret.
-3. HKDF expand: info is the initiator's full ID, the responder's full ID, the initiator's ephemeral public key and the responder's ephemeral public key. Output length is 56 bytes.
+3. HKDF expand: info is the ASCII string `BridgeHop-V1` (12 bytes, no terminator), followed by the initiator's full ID, the responder's full ID, the initiator's ephemeral public key and the responder's ephemeral public key. Output length is 56 bytes.
 4. The 56 bytes are split into: initiator-to-responder key (16), initiator-to-responder IV (12), responder-to-initiator key (16), responder-to-initiator IV (12).
 5. The initiator-to-responder key and IV are the initiator's send key and IV and the responder's receive key and IV. The responder-to-initiator key and IV are the responder's send key and IV and the initiator's receive key and IV. Each side sends with its own direction's key and IV and receives with the other.
 6. The ephemeral private key is erased once the keys are derived.
@@ -412,8 +413,7 @@ A handshake of the responder type from X is the response to my pending handshake
 | Handshake timeout | 60 seconds | A pending or tentative session that has not completed is dropped. The initiator reports the failure. |
 | Session idle timeout | 1 hour | No valid data, confirmation or close in either direction. The session is closed. |
 | Confirmation wait | 120 seconds | See section 9. |
-
-Handshake processing is rate-limited per sender and in total.
+| Handshake rate limit | 5 seconds | After a node accepts an initiator type handshake from a peer, it does not accept another initiator type handshake from the same peer until this time has passed. Handshakes that arrive sooner fail check 2 of section 7.2. |
 
 ## 8. Sending and receiving data
 
@@ -477,7 +477,7 @@ Packet size: all devices in a network MUST agree beforehand on the largest packe
 
 Received packets MUST be passed to the library from a thread context, not from an interrupt handler, because handling a packet involves several checks and cryptographic work. If the underlying transport signals reception from an interrupt, the platform should defer to a thread first and then call the library from there. The library has no scheduler of its own for this.
 
-Settings chosen at build or start: node role, starting hop count, cache size, relay delay, confirmation copies and gap, all timeouts, maximum sessions, maximum contacts, maximum messages waiting for confirmation (per session).
+Settings chosen at build or start: node role, starting hop count, cache size, relay delay, confirmation copies and gap, all timeouts (including the handshake rate limit interval), maximum sessions, maximum contacts, maximum messages waiting for confirmation (per session).
 
 A passive only build needs the transport, clock, scheduler, random numbers (for the duplicate hash salt), SHA256 and mutual exclusion. It needs no storage.
 
@@ -487,7 +487,7 @@ A packet is dropped and never relayed when it is shorter than 2 bytes, when its 
 
 Every other packet that a node does not accept as its own is relayed (section 6). That includes packets of an unknown version, packets of an unassigned type, and packets that fail a check at a node that shares the target prefix.
 
-Failed checks cause no reply and no state change: unknown contact, bad signature, bad handshake counter, counter outside the receive window, bad tag. Each increments an optional debug counter. A replayed or stale data, confirmation or close packet is rejected by the receive window or by its tag.
+Failed checks cause no reply and no state change: unknown contact, handshake rate limit not yet passed, bad signature, bad handshake counter, all zero X25519 shared secret, counter outside the receive window, bad tag. Each increments an optional debug counter. A replayed or stale data, confirmation or close packet is rejected by the receive window or by its tag.
 
 Reported to the application: no session could be set up, message unconfirmed (treated as a message send fail), session closed, message too large, message refused because the table of messages waiting for confirmation is full.
 
