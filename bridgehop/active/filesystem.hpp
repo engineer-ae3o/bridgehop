@@ -63,6 +63,7 @@ namespace bhop::active {
             return types::error_t::ERR_CONTACT_NOT_EXIST;
         }
 
+        // Checks if a contact is stored. Self explanatory
         [[nodiscard]] bool is_contact_stored(const types::node_id_t& node_id) {
             for (uint32_t i = 0; i < config::MAX_CONTACTS; i++) {
                 contact_slot_t slot;
@@ -74,6 +75,7 @@ namespace bhop::active {
             return false;
         }
 
+        // Gets the number of contacts stored. Also self explanatory
         [[nodiscard]] uint32_t get_num_contacts() const {
             return m_num_contacts;
         }
@@ -88,6 +90,13 @@ namespace bhop::active {
                 }
             }
             return std::nullopt;
+        }
+
+        // Gets the prefix of a given node ID
+        [[nodiscard]] static types::node_id_prefix_t get_prefix(const types::node_id_t& node_id) {
+            types::node_id_prefix_t prefix;
+            std::memcpy(prefix.data(), node_id.data(), prefix.size());
+            return prefix;
         }
 
         // These two are to be used together
@@ -125,12 +134,6 @@ namespace bhop::active {
     private:
         filesystem_t& m_filesystem;
         uint32_t      m_num_contacts = 0;
-
-        static types::node_id_prefix_t get_prefix(const types::node_id_t& node_id) {
-            types::node_id_prefix_t prefix;
-            std::memcpy(prefix.data(), node_id.data(), prefix.size());
-            return prefix;
-        }
     };
 
 } // namespace bhop::active

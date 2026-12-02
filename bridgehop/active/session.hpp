@@ -201,8 +201,8 @@ namespace bhop::active {
                     {
                         .hop_count        = (config::STARTING_HOP_COUNT << constants::HOP_COUNT_BIT_POS),
                         .frame_byte       = constants::MESSAGE_DATA_PACKET_FRAME_BYTE,
-                        .sender_id_prefix = get_prefix(m_device_identity.node_id),
-                        .target_id_prefix = get_prefix(session.peer_id),
+                        .sender_id_prefix = file_storage_t<filesystem_t>::get_prefix(m_device_identity.node_id),
+                        .target_id_prefix = file_storage_t<filesystem_t>::get_prefix(session.peer_id),
                     },
                 .body =
                     {
@@ -251,7 +251,7 @@ namespace bhop::active {
             }
 
             // Check if we are the target of the packet
-            if (header->target_id_prefix != get_prefix(m_device_identity.node_id)) {
+            if (header->target_id_prefix != file_storage_t<filesystem_t>::get_prefix(m_device_identity.node_id)) {
                 // The target ID prefix does not match ours. Relay
                 return false;
             }
@@ -449,13 +449,6 @@ namespace bhop::active {
             return session_iv;
         }
 
-        // Get the 4 byte prefix from the 12 byte node ID
-        [[nodiscard]] static types::node_id_prefix_t get_prefix(const types::node_id_t& peer) {
-            types::node_id_prefix_t prefix;
-            std::memcpy(prefix.data(), peer.data(), prefix.size());
-            return prefix;
-        }
-
         // Builds and transmits a handshake packet
         void send_handshake_packet(const types::node_id_t& peer) {
             // Get a new session ID to use for this peer
@@ -498,8 +491,8 @@ namespace bhop::active {
                     {
                         .hop_count        = (config::STARTING_HOP_COUNT << constants::HOP_COUNT_BIT_POS),
                         .frame_byte       = constants::HANDSHAKE_INITIATE_PACKET_FRAME_BYTE,
-                        .sender_id_prefix = get_prefix(m_device_identity.node_id),
-                        .target_id_prefix = get_prefix(peer),
+                        .sender_id_prefix = file_storage_t<filesystem_t>::get_prefix(m_device_identity.node_id),
+                        .target_id_prefix = file_storage_t<filesystem_t>::get_prefix(peer),
                     },
                 .body =
                     {
@@ -573,8 +566,8 @@ namespace bhop::active {
                     {
                         .hop_count        = (config::STARTING_HOP_COUNT << constants::HOP_COUNT_BIT_POS),
                         .frame_byte       = constants::SESSION_CLOSE_PACKET_FRAME_BYTE,
-                        .sender_id_prefix = get_prefix(m_device_identity.node_id),
-                        .target_id_prefix = get_prefix(session.peer_id),
+                        .sender_id_prefix = file_storage_t<filesystem_t>::get_prefix(m_device_identity.node_id),
+                        .target_id_prefix = file_storage_t<filesystem_t>::get_prefix(session.peer_id),
                     },
                 .body =
                     {
@@ -708,8 +701,8 @@ namespace bhop::active {
                             {
                                 .hop_count        = (config::STARTING_HOP_COUNT << constants::HOP_COUNT_BIT_POS),
                                 .frame_byte       = constants::HANDSHAKE_RESPONSE_PACKET_FRAME_BYTE,
-                                .sender_id_prefix = get_prefix(m_device_identity.node_id),
-                                .target_id_prefix = get_prefix(peer.node_id),
+                                .sender_id_prefix = file_storage_t<filesystem_t>::get_prefix(m_device_identity.node_id),
+                                .target_id_prefix = file_storage_t<filesystem_t>::get_prefix(peer.node_id),
                             },
                         .body =
                             {
@@ -770,7 +763,12 @@ namespace bhop::active {
         }
 
         bool handler_handshake_response(std::span<const uint8_t> packet) {
-            (void)packet;
+            const auto* header = packet::get_header_of(packet);
+            const auto* body   = packet::get_handshake_body(packet);
+
+            // TODO
+            (void)header;
+            (void)body;
 
             // Inform the user through the sink that a session has been opened
             // m_config.event_sink(m_config.arg, event_t::SESSION_OPENED, peer);
@@ -779,7 +777,14 @@ namespace bhop::active {
         }
 
         bool handler_message_data(std::span<const uint8_t> packet) {
-            (void)packet;
+            const auto* header  = packet::get_header_of(packet);
+            const auto* body    = packet::get_handshake_body(packet);
+            const auto  message = packet::get_message_data(packet);
+
+            // TODO
+            (void)header;
+            (void)body;
+            (void)message;
 
             // Inform the user through the sink that we have received a message
             // m_config.event_sink(m_config.arg, event_t::MESSAGE_RECEIVED, msg_recv_data_t{peer, message});
@@ -788,7 +793,12 @@ namespace bhop::active {
         }
 
         bool handler_message_ack(std::span<const uint8_t> packet) {
-            (void)packet;
+            const auto* header = packet::get_header_of(packet);
+            const auto* body   = packet::get_message_ack_body(packet);
+
+            // TODO
+            (void)header;
+            (void)body;
 
             // Inform the user through the sink that our previously sent message has been confirmed
             // m_config.event_sink(m_config.arg, event_t::MESSAGE_SENT, msg_send_event_t{peer, msg_id});
@@ -797,7 +807,12 @@ namespace bhop::active {
         }
 
         bool handler_session_close(std::span<const uint8_t> packet) {
-            (void)packet;
+            const auto* header = packet::get_header_of(packet);
+            const auto* body   = packet::get_close_body(packet);
+
+            // TODO
+            (void)header;
+            (void)body;
 
             // Inform the user through the sink that a session has been closed
             // m_config.event_sink(m_config.arg, event_t::SESSION_CLOSED, session_close_t{peer, reason});
