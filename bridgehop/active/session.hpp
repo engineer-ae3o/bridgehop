@@ -733,7 +733,7 @@ namespace bhop::active {
                     sha256_t::hkdf(shared_secret, hkdf_info, hkdf_salt, output);
 
                     // Get the AES session keys and IVs
-                    const aes_keys_t aes_keys = {
+                    aes_keys_t aes_keys = {
                         .send_iv     = output.r2i_iv,
                         .send_key    = output.r2i_key,
                         .receive_iv  = output.i2r_iv,

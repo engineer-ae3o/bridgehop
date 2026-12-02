@@ -152,14 +152,14 @@ namespace test {
             (void)salt;
             (void)digest;
         }
-        static void hkdf(const bhop::types::x25519_key_t& ikm,
-                         std::span<const uint8_t>         info,
-                         std::span<const uint8_t>         salt,
-                         bhop::types::sha256_hkdf_t&      hkdf_output) {
+        static void hkdf(const bhop::types::x25519_key_t&  ikm,
+                         const bhop::types::hkdf_info_t&   info,
+                         const bhop::types::hkdf_salt_t&   hkdf_salt,
+                         const bhop::types::hkdf_output_t& output) {
             (void)ikm;
             (void)info;
-            (void)salt;
-            (void)hkdf_output;
+            (void)hkdf_salt;
+            (void)output;
         }
 
         // concept system_t
@@ -169,12 +169,6 @@ namespace test {
         }
         static void secure_memset(std::span<uint8_t> src) {
             std::ranges::fill(src, 0);
-        }
-        static bool constant_time_memcmp(const void* ptr1, const void* ptr2, std::size_t size) {
-            (void)ptr1;
-            (void)ptr2;
-            (void)size;
-            return true;
         }
     };
 
