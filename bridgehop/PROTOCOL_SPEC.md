@@ -313,7 +313,7 @@ The new handshake counter is saved to the contact's record, and the time of acce
 
 1. Shared secret = X25519(their ephemeral public key, my ephemeral private key). If the shared secret is all zeros, the handshake MUST be rejected: the packet is dropped, no session state is created or changed, and no reply is sent. Where the rejected packet was a responder handshake, the initiator's pending session stays pending until the handshake timeout. A rejected handshake does not stop the packet from being relayed.
 2. HKDF extract: salt is the initiator's handshake counter followed by the responder's handshake counter, byte appended in order. Input key material is the shared secret.
-3. HKDF expand: info is the ASCII string `BridgeHop-V1` (12 bytes, no terminator), followed by the initiator's full ID, the responder's full ID, the initiator's ephemeral public key and the responder's ephemeral public key. Output length is 56 bytes.
+3. HKDF expand: info is the ASCII string `BridgeHop-v1` (12 bytes, no terminator), followed by the initiator's full ID, the responder's full ID, the initiator's ephemeral public key and the responder's ephemeral public key. Output length is 56 bytes.
 4. The 56 bytes are split into: initiator-to-responder key (16), initiator-to-responder IV (12), responder-to-initiator key (16), responder-to-initiator IV (12).
 5. The initiator-to-responder key and IV are the initiator's send key and IV and the responder's receive key and IV. The responder-to-initiator key and IV are the responder's send key and IV and the initiator's receive key and IV. Each side sends with its own direction's key and IV and receives with the other.
 6. The ephemeral private key is erased once the keys are derived.
@@ -327,9 +327,9 @@ The nonce is the 12 byte IV XOR a 12 byte value built as:
 | 8 | zero padding |
 | 4 | session counter, little-endian |
 
-**Session (send) counters**
+**Session counters**
 
-Each direction of a session has one 4 byte counter, used by every packet sealed with AES-CCM in that direction: data, confirmation and close. There are no separate counters for each type, and no other counter state.
+Each direction of a session has one 4 byte counter, used by every packet sealed with AES-CCM in that direction: data, confirmation and close. There are no separate counters for each type, and no other counter state. The goal of the counter is to simply make the built nonce unique to that operation.
 
 - The sender's counter starts at 1 when the keys are derived. A packet is sealed with the current value, the value is written into the packet, and the counter is then advanced by one. It is advanced whether or not the packet is ever received or confirmed. This keeps every nonce unique.
 - The three copies of a confirmation (section 9) are one sealed packet sent more than once, and use one counter value.

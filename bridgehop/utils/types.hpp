@@ -87,7 +87,6 @@ namespace bhop::types {
 
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers)
     using sha256_digest_t = std::array<uint8_t, 256 / 8>;
-    using sha256_hkdf_t   = std::array<uint8_t, constants::HKDF_OUTPUT_LEN_BYTES>;
     using sha256_salt_t   = std::array<uint8_t, constants::PACKET_ID_SALT_LEN_BYTES>;
 
     using aes_key_t      = std::array<uint8_t, constants::AES_KEY_LEN_BYTES>;
@@ -131,5 +130,31 @@ namespace bhop::types {
         node_id_t target_id{};    // Full node ID of the receiver of this packet
         uint32_t  send_counter{}; // 4 byte send counter of the sender
     };
+
+    // Data used by the HKDF in key derivation
+    struct [[__gnu__::__packed__]] hkdf_salt_t {
+        uint64_t initiator_handshake_counter{};
+        uint64_t responder_handshake_counter{};
+    };
+
+    struct [[__gnu__::__packed__]] hkdf_info_t {
+        // Protocol and version info string
+        std::array<uint8_t, constants::BRIDGEHOP_HKDF_INFO_STR.size()> info_string{};
+        // Node IDs of peers
+        types::node_id_t initiator_id{};
+        types::node_id_t responder_id{};
+        // X25519 keys of peers
+        types::x25519_key_t initiator_x25519_pub_key{};
+        types::x25519_key_t responder_x25519_pub_key{};
+    };
+
+    struct [[__gnu__::__packed__]] hkdf_output_t {
+        types::aes_key_t   i2r_key{}; // Initiator to responder key
+        types::aes_nonce_t i2r_iv{};  // Initiator to responder IV
+        types::aes_key_t   r2i_key{}; // Responder to initiator key
+        types::aes_nonce_t r2i_iv{};  // Responder to initiator IV
+    };
+
+    static_assert(sizeof(hkdf_output_t) == constants::HKDF_OUTPUT_LEN_BYTES);
 
 } // namespace bhop::types
