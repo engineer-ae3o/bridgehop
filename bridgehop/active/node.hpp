@@ -182,10 +182,10 @@ namespace bhop::active {
         // Gets the number of stored contacts. Don't need to say anything else
         [[nodiscard]] std::optional<uint32_t> get_num_contacts() {
             if (!m_is_initialized) [[unlikely]] {
-                return std::nullopt;
+                return false;
             }
             utils::scoped_lock_t lock(m_config.mutex);
-            return utils::count_set_bits(m_contacts_header);
+            return m_storage.get_num_contacts();
         }
 
         // Get our node ID. Self explantory
@@ -222,11 +222,8 @@ namespace bhop::active {
         // The details of the config file. Read once at boot
         config_file_t m_device_identity{};
 
-        // The contacts file header. Used as a file cache
-        contacts_file_header_t m_contacts_header{};
-
         // Abstracts file operations
-        file_storage_t<filesystem_t> m_storage{m_config.filesystem, m_contacts_header};
+        file_storage_t<filesystem_t> m_storage{m_config.filesystem};
 
         // Handles all timers and callback registration
         node_timer_t<mutex_t, timers_t, transport_t, true> m_node_timer{
@@ -252,7 +249,6 @@ namespace bhop::active {
                 m_cache.erase();
                 m_node_timer.cancel_all();
                 system_t::secure_memset(utils::get_byte_span(m_device_identity));
-                system_t::secure_memset(utils::get_byte_span(m_contacts_header));
                 system_t::secure_memset(utils::get_byte_span(m_packet_id_salt));
                 m_config.timer.deinit();
                 m_config.filesystem.deinit();
@@ -280,17 +276,13 @@ namespace bhop::active {
             // Set the starting handshake counter value
             m_device_identity.handshake_counter = constants::DEVICE_STARTING_HANDSHAKE_COUNTER;
 
-            // We now have our complete device identity. Write back to the files
-            // The config file is written last so that in the event of power loss mid write, on the next boot,
-            // the credentials check will fail and the application would be notified and redo the first boor check.
-            m_config.filesystem.write(types::file_t::CONTACTS, utils::get_byte_span(m_contacts_header), 0);
+            // We now have our complete device identity. Write back to the file
             m_config.filesystem.write(types::file_t::CONFIG, utils::get_byte_span(m_device_identity), 0);
         }
 
         types::error_t load_then_check_credentials() {
-            // Load the config file and contacts file header
+            // Load the config file
             m_config.filesystem.read(types::file_t::CONFIG, utils::get_byte_span(m_device_identity), 0);
-            m_config.filesystem.read(types::file_t::CONTACTS, utils::get_byte_span(m_contacts_header), 0);
 
             // Get the device's long term Ed25519 public key from the stored seed
             types::ed25519_key_t rederived_ed25519_pub_key;

@@ -1,7 +1,6 @@
 #pragma once
 
 
-#include "utils/constants.hpp"
 #include "utils/platform.hpp"
 #include "utils/common.hpp"
 #include "utils/config.hpp"
@@ -62,14 +61,10 @@ namespace bhop::active {
         types::ed25519_key_t  ed25519_pub_key{};
     };
 
-    // An efficient bitmask representing the contact slots that are in use
-    // Space efficient and stops us from having to do a linear scan of the file
-    using contacts_file_header_t = std::array<uint8_t, utils::ceil_div(config::MAX_CONTACTS, 8U)>;
-
-    // The contacts file stores the bitmask of used contact slots, then the contacts.
-    // A contact slot stores the node ID of a peer and the highest counter received
-    // from that contact during a handshake with it.
+    // A contact slot stores the node ID of a peer and the highest
+    // counter received from that contact during a handshake with it.
     struct [[__gnu__::__packed__]] contact_slot_t {
+        bool             used{};
         types::node_id_t node_id{};
         uint64_t         handshake_counter{};
     };

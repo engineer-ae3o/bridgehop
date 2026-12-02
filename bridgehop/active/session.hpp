@@ -729,18 +729,17 @@ namespace bhop::active {
                     // Erase the X25519 keys
                     system_t::secure_memset(utils::get_byte_span(x25519));
 
-                    // Increment and save our handshake counter before transmission
+                    // Increment and save our handshake counter to our config file before transmission
                     m_device_identity.handshake_counter++;
                     m_config.filesystem.write(types::file_t::CONFIG,
-                                              {reinterpret_cast<const uint8_t*>(&m_device_identity.handshake_counter),
-                                               sizeof(m_device_identity.handshake_counter)},
+                                              utils::get_byte_span(m_device_identity.handshake_counter),
                                               offsetof(config_file_t, handshake_counter));
 
-                    // Save the new handshake counter received for this peer before transmission
+                    // Save the new handshake counter received for this peer to our contacts file before transmission
                     m_config.filesystem.write(types::file_t::CONTACTS,
                                               utils::get_byte_span(body->handshake_counter),
-                                              m_file_storage.get_contact_byte_offset(peer.node_id) +
-                                                  sizeof(types::node_id_t));
+                                              m_file_storage.get_contact_byte_offset(peer.node_id).value() +
+                                                  offsetof(contact_slot_t, handshake_counter));
 
                     // Transmit the handshake packet
                     transmit_packet(utils::get_byte_span(handshake_packet));
