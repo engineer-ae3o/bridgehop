@@ -7,19 +7,17 @@
 #include "utils/timer.hpp"
 #include "utils/cache.hpp"
 #include "utils/config.hpp"
-#include "utils/packet.hpp"
 #include "utils/common.hpp"
 #include "active/types.hpp"
 #include "active/session.hpp"
 #include "utils/platform.hpp"
 #include "active/filesystem.hpp"
 
-#include <bit>
 #include <span>
-#include <array>
 #include <cstring>
 #include <cstdint>
 #include <optional>
+#include <expected>
 
 
 namespace bhop::active {
@@ -102,7 +100,7 @@ namespace bhop::active {
         // Open and close a session and send a message.
         // These all fail if the contact has not been saved before.
 
-        // Opens a connection explictly to another peer
+        // Open a connection explictly to another peer
         types::error_t open(const types::node_id_t& peer) {
             if (!m_is_initialized) [[unlikely]] {
                 return types::error_t::ERR_INVALID_STATE;
@@ -119,15 +117,15 @@ namespace bhop::active {
         // close drops session with peer. If the session is pending, we'll be unable to send
         // a close packet to our peer, so the session would be unable to be closed. Setting
         // `forcefully_drop_session` to true causes us to erase all our state with that peer
-        // without sending anything to them. This does mean that we will ignore all packets
-        // from them until they send a new handshake. And they won't realize this till timeout
+        // without sending anything to them. This does mean that we will ignore all packets from
+        // them until they send a new handshake. And they won't realize this till they timeout
         types::error_t close(const types::node_id_t& peer, bool forcefully_drop_session = false) {
             if (!m_is_initialized) [[unlikely]] {
                 return types::error_t::ERR_INVALID_STATE;
             }
 
             utils::scoped_lock_t lock(m_config.mutex);
-            if (!m_storage.is_contact_stored(peer)) [[unlikely]] {
+            if (!m_storage.is_contact_stored(peer) || peer == m_device_identity.node_id) [[unlikely]] {
                 return types::error_t::ERR_CONTACT_NOT_EXIST;
             }
 
@@ -182,7 +180,7 @@ namespace bhop::active {
         // Gets the number of stored contacts. Don't need to say anything else
         [[nodiscard]] std::optional<uint32_t> get_num_contacts() {
             if (!m_is_initialized) [[unlikely]] {
-                return false;
+                return std::nullopt;
             }
             utils::scoped_lock_t lock(m_config.mutex);
             return m_storage.get_num_contacts();

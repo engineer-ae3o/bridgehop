@@ -35,23 +35,24 @@ namespace bhop::active {
              platform::system      system_t>
     class session_t {
     public:
-        using tick_type_t = typename system_t::tick_type_t;
-
-        enum class state_t : uint8_t {
-            NONE,
-            PENDING,
-            ESTABLISHED,
-        };
-
-        session_t(config_file_t&                                          device_identity,
-                  file_storage_t<filesystem_t>&                           file_storage,
-                  types::sha256_salt_t&                                   packet_id_salt,
-                  dedupe::cache_t<system_t, config::DEDUPE_CACHE_SIZE>&   dedupe_cache,
-                  node_timer_t<mutex_t, timers_t, transport_t, true>&     node_timer,
-                  config_t<transport_t, filesystem_t, timers_t, mutex_t>& config)
+        explicit session_t(config_file_t&                                          device_identity,
+                           file_storage_t<filesystem_t>&                           file_storage,
+                           types::sha256_salt_t&                                   packet_id_salt,
+                           dedupe::cache_t<system_t, config::DEDUPE_CACHE_SIZE>&   dedupe_cache,
+                           node_timer_t<mutex_t, timers_t, transport_t, true>&     node_timer,
+                           config_t<transport_t, filesystem_t, timers_t, mutex_t>& config)
             : m_device_identity(device_identity), m_file_storage(file_storage), m_packet_id_salt(packet_id_salt),
               m_cache(dedupe_cache), m_node_timer(node_timer), m_config(config) {
         }
+
+        ~session_t() {
+            close_all();
+        }
+
+        session_t(const session_t&)            = delete;
+        session_t& operator=(const session_t&) = delete;
+        session_t(session_t&&)                 = delete;
+        session_t& operator=(session_t&&)      = delete;
 
         // Opens a session with the given peer. Uses a free session slot.
         // If no free session slot, it evicts the session with the oldest
@@ -65,7 +66,7 @@ namespace bhop::active {
             const auto session_id = get_peer_session_id(peer);
             if (session_id == std::nullopt) {
                 // No session exists with the peer. Open a new one
-                open_session(peer);
+                send_handshake_packet(peer);
                 return types::error_t::ERR_OK;
             }
 
@@ -109,31 +110,23 @@ namespace bhop::active {
                     return types::error_t::ERR_SESSION_NOT_EXIST_WITH_PEER;
 
                 case state_t::PENDING:
-                    // The protocol spec mandates that tentative or pending
-                    // sessions not be allowed to send any packets
+                    // The protocol spec mandates that pending sessions not be allowed
+                    // to send any packets, so we cannot send a close packet to our peer
                     if (forcefully_drop) {
-                        // Erase all state about this session and stop any running timers
-                        const types::node_id_t peer_id = peer;
-                        m_node_timer.end_session_timer(sid);
-                        system_t::secure_memset(utils::get_byte_span(m_sessions[sid]));
-
-                        // Inform the user through the sink that the session has been closed
-                        m_config.event_sink(m_config.arg, event_t::SESSION_CLOSED, session_close_t{peer_id, reason});
+                        // If the session is to be dropped regardless of our state,
+                        // we just erase all of our state with the peer and return
+                        on_session_close(sid, reason);
                         return types::error_t::ERR_OK;
                     } else {
-                        // Return an error since we cannot send a close
-                        // packet to our peer in a pending session
+                        // Return a plain error since a close packet cannot be sent
                         return types::error_t::ERR_SESSION_PENDING;
                     }
 
                 case state_t::ESTABLISHED:
                     // Session already exists in the established state with the peer
                     // We can send the close packet without any extra logic needed
-                    const types::node_id_t peer_id = peer;
-                    close_session(sid, reason);
-
-                    // Inform the user through the sink that the session has been closed
-                    m_config.event_sink(m_config.arg, event_t::SESSION_CLOSED, session_close_t{peer_id, reason});
+                    send_close_packet(sid, reason);
+                    on_session_close(sid, reason);
                     return types::error_t::ERR_OK;
             }
 
@@ -143,8 +136,8 @@ namespace bhop::active {
         // Send a message to a peer. Opens a session if none exists with the peer
         // Returns the ID of the sent message while it pends for a message ack
         [[nodiscard]] std::expected<msg_id_t, types::error_t> send(const types::node_id_t&  peer,
-                                                                   std::span<const uint8_t> user_msg) {
-            if (user_msg.empty() || user_msg.size() > config::MAX_MESSAGE_SIZE_BYTES) {
+                                                                   std::span<const uint8_t> message) {
+            if (message.empty() || message.size() > config::MAX_MESSAGE_SIZE_BYTES) {
                 return std::unexpected(types::error_t::ERR_INVALID_SIZE);
             }
 
@@ -154,7 +147,7 @@ namespace bhop::active {
                 // If a session doesn't exist with the peer, try to open one before attempting to send
                 (void)open(peer);
                 // open is asynchronous, so it returns before the session is fully established.
-                // It takes the session to a pending state on success
+                // It takes the session to the pending state on success
                 return std::unexpected(types::error_t::ERR_SESSION_PENDING);
             }
 
@@ -169,7 +162,7 @@ namespace bhop::active {
                     // or it fails so the application can retry to open a session or recall this function
                     return std::unexpected(types::error_t::ERR_SESSION_PENDING);
                 case state_t::ESTABLISHED:
-                    // Nothing to do here. Session already established
+                    // Nothing to do here. Session already in the established state with our peer
                     break;
             }
 
@@ -225,7 +218,7 @@ namespace bhop::active {
                 build_nonce(std::get<aes_keys_t>(session.normal.keys).send_iv, session.normal.send_counter),
                 aad,
                 message_packet.body.auth_tag,
-                user_msg,
+                message,
                 message_packet.data);
 
             // Increment the send counter before transmitting the message packet, update
@@ -241,7 +234,7 @@ namespace bhop::active {
 
             // Transmit the message packet
             transmit_packet({reinterpret_cast<const uint8_t*>(&message_packet),
-                             constants::DATA_PACKET_METADATA_SIZE + user_msg.size()});
+                             constants::DATA_PACKET_METADATA_SIZE + message.size()});
 
             return free_msg_id.value();
         }
@@ -258,9 +251,7 @@ namespace bhop::active {
             }
 
             // Check if we are the target of the packet
-            if (!system_t::constant_time_memcmp(header->target_id_prefix.data(),
-                                                m_device_identity.node_id.data(),
-                                                header->target_id_prefix.size())) {
+            if (header->target_id_prefix != get_prefix(m_device_identity.node_id)) {
                 // The target ID prefix does not match ours. Relay
                 return false;
             }
@@ -272,38 +263,39 @@ namespace bhop::active {
             }
 
             // Determine if this is a valid packet type with a valid length
+            // and handle the corresponding packet with the right handler
             const auto packet_type = static_cast<packet::type_t>(
                 (header->frame_byte >> constants::PACKET_TYPE_BIT_POS) & constants::PACKET_TYPE_BIT_MASK);
             switch (packet_type) {
-                using enum packet::type_t;
-                case MESSAGE_DATA:
+                case packet::type_t::MESSAGE_DATA:
                     if (packet.size() <= constants::DATA_PACKET_METADATA_SIZE) {
                         return false;
                     }
-                    break;
-                case HANDSHAKE_INITIATE:
-                    [[fallthrough]];
-                case HANDSHAKE_RESPOND:
+                    return handler_message_data(packet);
+                case packet::type_t::HANDSHAKE_INITIATE:
                     if (packet.size() != constants::HANDSHAKE_FULL_PACKET_SIZE) {
                         return false;
                     }
-                    break;
-                case MESSAGE_ACK:
+                    return handler_handshake_initiate(packet);
+                case packet::type_t::HANDSHAKE_RESPONSE:
+                    if (packet.size() != constants::HANDSHAKE_FULL_PACKET_SIZE) {
+                        return false;
+                    }
+                    return handler_handshake_response(packet);
+                case packet::type_t::MESSAGE_ACK:
                     if (packet.size() != constants::MESSAGE_ACK_FULL_PACKET_SIZE) {
                         return false;
                     }
-                    break;
-                case SESSION_CLOSE:
+                    return handler_message_ack(packet);
+                case packet::type_t::SESSION_CLOSE:
                     if (packet.size() != constants::CLOSE_FULL_PACKET_SIZE) {
                         return false;
                     }
-                    break;
-                default:
-                    return false;
+                    return handler_session_close(packet);
             }
 
-            // All checks passed. We can now process the packet
-            return process_packet(packet);
+            // Unknown packet type. Relay
+            return false;
         }
 
         // Closes all open session, regardless of their state with us
@@ -316,6 +308,8 @@ namespace bhop::active {
         }
 
     private:
+        using tick_type_t = typename system_t::tick_type_t;
+
         // References to data owned by the active node class and needed by us
         config_file_t&                m_device_identity;
         file_storage_t<filesystem_t>& m_file_storage;
@@ -342,11 +336,18 @@ namespace bhop::active {
         // The session state determines which is active
         using session_keys_t = std::variant<x25519_keys_t, aes_keys_t>;
 
+        // The states a session can be in with a peer
+        enum class state_t : uint8_t {
+            NONE = 0,
+            PENDING,
+            ESTABLISHED,
+        };
+
         // Regular session data
         struct normal_session_t {
             // State of this session
             state_t state{};
-            // Whether we initiaited the handshake for this session
+            // Whether we initiated the handshake for this session
             bool is_initiator{};
             // Session keys
             session_keys_t keys{};
@@ -365,7 +366,7 @@ namespace bhop::active {
         struct tentative_session_t {
             // Whether the session has a tentative session
             bool has_tentative_session{};
-            // Whether we initiaited the handshake for this session
+            // Whether we initiated the handshake for this session
             bool is_initiator{};
             // Session keys
             session_keys_t keys{};
@@ -376,6 +377,7 @@ namespace bhop::active {
             tick_type_t timestamp{};
         };
 
+        // Messages waiting to be confirmed by a peer
         struct pending_message_t {
             bool                  is_slot_used{};
             types::aes_auth_tag_t auth_tag{};
@@ -399,11 +401,11 @@ namespace bhop::active {
             tentative_session_t tentative{};
         };
 
-        // Table of sessions
+        // Table of sessions. Indexed with the session ID
         std::array<session_data_t, config::MAX_ACTIVE_SESSIONS> m_sessions{};
 
         // Returns the session ID to a session with the given peer.
-        // Returns std::nullopt if no established session with the peer
+        // Returns std::nullopt if no session with the peer
         [[nodiscard]] std::optional<sid_t> get_peer_session_id(const types::node_id_t& peer) const {
             for (sid_t sid = 0; sid < config::MAX_ACTIVE_SESSIONS; sid++) {
                 if ((m_sessions[sid].normal.state != state_t::NONE) && (peer == m_sessions[sid].peer_id)) {
@@ -416,9 +418,9 @@ namespace bhop::active {
         // Searches for any available session slot. If none, evicts
         // the session with the oldest event and get its session ID
         [[nodiscard]] sid_t get_new_session_id() {
-            // Scan for the first free session slot and get its ID
             sid_t      oldest_sid = 0;
             const auto now_ms     = system_t::now_ms();
+            // Scan for the first free session slot and get its ID
             for (sid_t sid = 0; sid < config::MAX_ACTIVE_SESSIONS; sid++) {
                 if (m_sessions[sid].normal.state == state_t::NONE) {
                     return sid;
@@ -439,7 +441,7 @@ namespace bhop::active {
         }
 
         // Xor the send counter into the session IV for that direction
-        static types::aes_nonce_t build_nonce(types::aes_nonce_t session_iv, uint32_t send_counter) {
+        [[nodiscard]] static types::aes_nonce_t build_nonce(types::aes_nonce_t session_iv, uint32_t send_counter) {
             session_iv[8] ^= static_cast<uint8_t>(send_counter);
             session_iv[9] ^= static_cast<uint8_t>(send_counter >> 8);
             session_iv[10] ^= static_cast<uint8_t>(send_counter >> 16);
@@ -448,36 +450,15 @@ namespace bhop::active {
         }
 
         // Get the 4 byte prefix from the 12 byte node ID
-        static types::node_id_prefix_t get_prefix(const types::node_id_t& peer) {
+        [[nodiscard]] static types::node_id_prefix_t get_prefix(const types::node_id_t& peer) {
             types::node_id_prefix_t prefix;
             std::memcpy(prefix.data(), peer.data(), prefix.size());
             return prefix;
         }
 
-        // Process a packet sent to us
-        bool process_packet(std::span<const uint8_t> packet) {
-            const auto* header      = packet::get_header_of(packet);
-            const auto  packet_type = static_cast<packet::type_t>(
-                (header->frame_byte >> constants::PACKET_TYPE_BIT_POS) & constants::PACKET_TYPE_BIT_MASK);
-            switch (packet_type) {
-                case packet::type_t::MESSAGE_DATA:
-                    return handler_message_data(packet);
-                case packet::type_t::HANDSHAKE_INITIATE:
-                    return handler_handshake_initiate(packet);
-                case packet::type_t::HANDSHAKE_RESPOND:
-                    return handler_handshake_respond(packet);
-                case packet::type_t::MESSAGE_ACK:
-                    return handler_message_ack(packet);
-                case packet::type_t::SESSION_CLOSE:
-                    return handler_session_close(packet);
-                default:
-                    return false;
-            }
-        }
-
-        // Opens a session with a peer and leaves its state at the pending state
-        void open_session(const types::node_id_t& peer) {
-            // Get a session ID to use for this peer
+        // Builds and transmits a handshake packet
+        void send_handshake_packet(const types::node_id_t& peer) {
+            // Get a new session ID to use for this peer
             const sid_t     sid     = get_new_session_id();
             session_data_t& session = m_sessions[sid];
 
@@ -529,6 +510,19 @@ namespace bhop::active {
                     },
             };
 
+            // Update our timestamp, save our X25519 keys and move our state to pending
+            session.normal.timestamp = system_t::now_ms();
+            session.normal.keys      = x25519;
+            session.normal.state     = state_t::PENDING;
+
+            // Our handshake counter value used to create the signature. It is used because
+            // by the time we receive a response from our peer, the value of the handshake
+            // counter could have drifted. It is only needed/used when initiating.
+            session.normal.starting_handshake_counter = m_device_identity.handshake_counter;
+
+            // Erase the X25519 keys
+            system_t::secure_memset(utils::get_byte_span(x25519));
+
             // Increment and save our handshake counter before transmission
             m_device_identity.handshake_counter++;
             m_config.filesystem.write(types::file_t::CONFIG,
@@ -539,24 +533,11 @@ namespace bhop::active {
             // Transmit the handshake packet
             transmit_packet(utils::get_byte_span(handshake_packet));
 
-            // Update our timestamp, save our X25519 keys and move our state to pending
-            session.normal.timestamp = system_t::now_ms();
-            session.normal.keys      = x25519;
-            session.normal.state     = state_t::PENDING;
-
-            // Our handshake counter value used to create the signature. It is used because
-            // by the time we receive a response from our peer, the value of the handshake
-            // counter could have drifted. It is only needed/used when initiating.
-            session.normal.starting_handshake_counter = m_device_identity.handshake_counter--;
-
-            // Erase the X25519 keys
-            system_t::secure_memset(utils::get_byte_span(x25519));
-
             // TODO: Start the handshake timeout timer
         }
 
-        // Closes a session with its session ID
-        void close_session(sid_t sid, types::close_reason_t reason) {
+        // Builds and transmits a close packet
+        void send_close_packet(sid_t sid, types::close_reason_t reason) {
             session_data_t& session = m_sessions[sid];
 
             // Build the AAD for this transmission
@@ -607,22 +588,29 @@ namespace bhop::active {
 
             // Transmit the close packet
             transmit_packet(utils::get_byte_span(close_packet));
+        }
 
+        // Reports all pending messages as failed, erases the session state and calls the event sink
+        void on_session_close(sid_t sid, types::close_reason_t reason) {
             // Report all messages waiting for confirmation as failed
             for (msg_id_t i = 0; i < config::MAX_MESSAGES_SEND_ALLOWED; i++) {
-                if (session.pending_sent_messages[i].is_slot_used) {
+                if (m_sessions[sid].pending_sent_messages[i].is_slot_used) {
                     // Inform the user through the sink that this pending message has failed to be confirmed
                     m_config.event_sink(
-                        m_config.arg, event_t::MESSAGE_SEND_FAILED, msg_send_event_t{session.peer_id, i});
+                        m_config.arg, event_t::MESSAGE_SEND_FAILED, msg_send_event_t{m_sessions[sid].peer_id, i});
                 }
             }
 
             // Erase all state about this session and stop any running timers
+            const types::node_id_t peer_id = m_sessions[sid].peer_id;
             m_node_timer.end_session_timer(sid);
-            system_t::secure_memset(utils::get_byte_span(session));
+            system_t::secure_memset(utils::get_byte_span(m_sessions[sid]));
+
+            // Inform the user through the sink that the session has been closed
+            m_config.event_sink(m_config.arg, event_t::SESSION_CLOSED, session_close_t{peer_id, reason});
         }
 
-        // Process the different packet types
+        // Handlers for the different packet types
         bool handler_handshake_initiate(std::span<const uint8_t> packet) {
             const auto* header = packet::get_header_of(packet);
             const auto* body   = packet::get_handshake_body(packet);
@@ -631,7 +619,13 @@ namespace bhop::active {
             const uint32_t num_prefixes = m_file_storage.get_num_contacts_matching_prefix(header->sender_id_prefix);
             for (uint32_t i = 0; i < num_prefixes; i++) {
                 // Get the full node ID for the given prefix
-                const auto peer = m_file_storage.get_full_id_from_prefix(header->sender_id_prefix, i);
+                const auto peer_contact_slot = m_file_storage.get_full_id_from_prefix(header->sender_id_prefix, i);
+                if (peer_contact_slot == std::nullopt) {
+                    // Should be unreachable
+                    __builtin_unreachable();
+                    continue;
+                }
+                const auto peer = peer_contact_slot.value();
 
                 // Check if we have any existing session with this peer
                 const auto sesssion_id = get_peer_session_id(peer.node_id);
@@ -732,7 +726,8 @@ namespace bhop::active {
                     // Increment and save our handshake counter to our config file before transmission
                     m_device_identity.handshake_counter++;
                     m_config.filesystem.write(types::file_t::CONFIG,
-                                              utils::get_byte_span(m_device_identity.handshake_counter),
+                                              {reinterpret_cast<const uint8_t*>(&m_device_identity.handshake_counter),
+                                               sizeof(m_device_identity.handshake_counter)},
                                               offsetof(config_file_t, handshake_counter));
 
                     // Save the new handshake counter received for this peer to our contacts file before transmission
@@ -769,10 +764,12 @@ namespace bhop::active {
                 return true;
             }
 
+            // Should be unreachable
+            __builtin_unreachable();
             return false;
         }
 
-        bool handler_handshake_respond(std::span<const uint8_t> packet) {
+        bool handler_handshake_response(std::span<const uint8_t> packet) {
             (void)packet;
 
             // Inform the user through the sink that a session has been opened

@@ -468,7 +468,7 @@ Unconfirmed does not mean not delivered. The message may have arrived with every
 | Clock | Returns a steadily increasing time in milliseconds |
 | Timer | Runs a callback after a delay with the option to cancel the callback |
 | Random numbers | Fills a buffer with secure random bytes |
-| Crypto | SHA256, HKDF-SHA256, Ed25519 (public key from seed, sign, verify), X25519 (make key, agree), AES-128-CCM (seal, open), memory wipe and constant time memory compare |
+| Crypto | SHA256, HKDF-SHA256, Ed25519 (public key from seed, sign, verify), X25519 (make key, agree), AES-128-CCM (seal, open) and a secure memory wipe |
 | Mutual exclusion | Keeps the library's state safe from concurrent access. Packets, timers and application calls can all arrive at any time. |
 | Filesystem | Creates, read and write access into necessary files on the device. |
 | Event sink | Receives: message received, session opened, session failed to open, session closed (with reason), a message send successful and a message send failed (was unconfirmed by the peer) |

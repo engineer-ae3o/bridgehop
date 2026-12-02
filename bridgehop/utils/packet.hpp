@@ -56,7 +56,7 @@ namespace bhop::packet {
     enum class type_t : uint8_t {
         MESSAGE_DATA       = 0,
         HANDSHAKE_INITIATE = 1,
-        HANDSHAKE_RESPOND  = 2,
+        HANDSHAKE_RESPONSE = 2,
         MESSAGE_ACK        = 3,
         SESSION_CLOSE      = 4,
     };

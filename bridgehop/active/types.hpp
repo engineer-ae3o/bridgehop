@@ -2,15 +2,13 @@
 
 
 #include "utils/platform.hpp"
-#include "utils/common.hpp"
-#include "utils/config.hpp"
 #include "utils/types.hpp"
 
 #include <span>
-#include <array>
 #include <cstdint>
 #include <variant>
 #include <utility>
+#include <cstddef>
 
 
 namespace bhop::active {
@@ -53,7 +51,7 @@ namespace bhop::active {
                           // Also when we establish a session with a peer in SESSION_OPENED.
         >;
 
-    // Data stored in the config file
+    // Data stored in our config file
     struct [[__gnu__::__packed__]] config_file_t {
         uint64_t              handshake_counter{};
         types::node_id_t      node_id{};

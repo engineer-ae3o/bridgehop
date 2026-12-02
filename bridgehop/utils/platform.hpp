@@ -49,12 +49,13 @@ namespace bhop::platform {
         // be created as oneshot timers. The library will re-register them when needed.
         { type.init() };
         { type.deinit() };
-        // Register a callback to be called after a timeout. Returns the ID of the created timer.
+        // Register a callback to be called after a timeout. Returns the handle of the created timer.
         // The timer for the callback should be started immediately.
         // The number of timers an application should provide for use of the library is
         // equal to MAX_ACTIVE_SESSIONS + MAX_PENDING_PACKETS_TO_RELAY (utils/config.hpp)
+        // Since the timer is oneshot, its resources should be freed after the callback has run
         { type.create_start_timer(callback, ctx, timeout_ms) } -> std::same_as<typename T::timer_handle_t>;
-        // Cancels and deletes an already created callback with its ID
+        // Cancels and deletes an already created and running timer with its handle
         { type.delete_timer(timer) };
     };
 
@@ -167,10 +168,6 @@ namespace bhop::platform {
         // Wipe a memory region to 0s securely.
         // NOTE: Do NOT use memset from the stdlib
         { T::secure_memset(src) };
-        // Does a constant time memcmp between two equal size buffers
-        // Return true if both regions are byte identical
-        // NOTE: Do NOT use memcmp from the stdlib
-        { T::constant_time_memcmp(ptr1, ptr2, size) } -> std::same_as<bool>;
     };
 
 } // namespace bhop::platform
