@@ -365,16 +365,11 @@ namespace bhop::active {
         // A tentative session before being promoted to an established session
         struct tentative_session_t {
             // Whether the session has a tentative session
-            bool has_tentative_session{};
-            // Whether we initiated the handshake for this session
-            bool is_initiator{};
+            bool is_valid{};
             // Session keys
             session_keys_t keys{};
-            // 64 bit receive sliding window and highest send counter value received
-            uint32_t highest_send_ctr_seen{};
-            uint64_t sliding_window{};
-            // Time of last valid activity
-            tick_type_t timestamp{};
+            // NOTE: A tentative session already implies the state is pending and
+            // we are not the initiator; so we don't need extra state for that
         };
 
         // Messages waiting to be confirmed by a peer
@@ -389,12 +384,6 @@ namespace bhop::active {
             // ID of the node we have this session with
             types::node_id_t peer_id{};
 
-            // Last seen handshake packet from peer
-            tick_type_t last_seen_handshake{};
-
-            // Holds one full received message and its size. Passed to the user event sink when a message is received
-            std::pair<std::array<uint8_t, config::MAX_MESSAGE_SIZE_BYTES>, std::size_t> received_message;
-
             // Table of pending sent messages (waiting for an ACK), its auth tag
             // and which slots have been used. Indexed using the message ID
             std::array<pending_message_t, config::MAX_MESSAGES_SEND_ALLOWED> pending_sent_messages{};
@@ -402,6 +391,9 @@ namespace bhop::active {
             // Session data for normal and tentative sessions
             normal_session_t    normal{};
             tentative_session_t tentative{};
+
+            // Last seen handshake packet from peer
+            tick_type_t last_seen_handshake{};
         };
 
         // Table of sessions. Indexed with the session ID
@@ -493,12 +485,6 @@ namespace bhop::active {
                 body->ed25519_pub_key, utils::get_byte_span(signed_initiator_data), body->ed25519_signature);
         }
 
-        // Adds a session to the tentative slot. Sends a handshake response packet after
-        void add_tentative_session(std::span<const uint8_t> packet, session_data_t& session) {
-            (void)packet;
-            (void)session;
-        }
-
         // Builds and transmits a handshake initiation packet
         void send_handshake_initiation_packet(const types::node_id_t& peer) {
             // Get a new session ID to use for this peer
@@ -576,12 +562,14 @@ namespace bhop::active {
             // Transmit the handshake packet
             transmit_packet(utils::get_byte_span(handshake_packet));
 
-            // TODO: Start the handshake timeout timer
+            // TODO: Start the handshake response packet recption timer
         }
 
         // Builds and transmits a handshake response packet
         [[nodiscard]] bool send_handshake_response_packet(std::span<const uint8_t> packet,
-                                                          const types::node_id_t&  peer) {
+                                                          const types::node_id_t&  peer,
+                                                          std::optional<sid_t>     sid,
+                                                          bool                     replace_old_session = false) {
             const auto* body = packet::get_handshake_body(packet);
 
             // Generate our X25519 key pair and derive the shared secret
@@ -635,23 +623,34 @@ namespace bhop::active {
             // Get the HKDF output
             sha256_t::hkdf(shared_secret, hkdf_info, hkdf_salt, output);
 
-            // Get a free session slot and save this new session
-            const sid_t     new_sid     = get_new_session_id();
-            session_data_t& session     = m_sessions[new_sid];
-            session.peer_id             = peer;
-            session.normal.is_initiator = false;
-            session.normal.send_counter = constants::SEND_COUNTER_STARTING_VALUE;
-            session.normal.state        = state_t::PENDING;
-            session.normal.timestamp    = system_t::now_ms();
-            session.normal.keys         = aes_keys_t{
+            // Check if the we already have an existing session with this peer
+            if (sid == std::nullopt) {
+                // Get a free session slot and save this new session
+                sid = get_new_session_id();
+            }
+
+            // Save the newly derived AES keys and IV to the tentative session slot
+            // Overwrite any tentative session that may have existed before
+            session_data_t& session    = m_sessions[sid.value()];
+            session.peer_id            = peer;
+            session.tentative.is_valid = true;
+            session.tentative.keys     = aes_keys_t{
                 .send_iv     = output.r2i_iv,
                 .send_key    = output.r2i_key,
                 .receive_iv  = output.i2r_iv,
                 .receive_key = output.i2r_key,
             };
-            session.normal.last_seen_handshake   = system_t::now_ms();
-            session.normal.highest_send_ctr_seen = 0;
-            session.normal.sliding_window        = 0;
+            session.normal.timestamp    = system_t::now_ms();
+            session.last_seen_handshake = system_t::now_ms();
+
+            if (replace_old_session) {
+                session.normal.state                 = state_t::PENDING;
+                session.normal.is_initiator          = false;
+                session.normal.keys                  = {};
+                session.normal.send_counter          = constants::SEND_COUNTER_STARTING_VALUE;
+                session.normal.highest_send_ctr_seen = 0;
+                session.normal.sliding_window        = 0;
+            }
 
             // Build the handshake response packet
             const handshake_packet_t handshake_packet = {
@@ -691,6 +690,9 @@ namespace bhop::active {
 
             // Transmit the handshake packet
             transmit_packet(utils::get_byte_span(handshake_packet));
+
+            // TODO: Start the first data packet reception timer
+
             return true;
         }
 
@@ -795,19 +797,15 @@ namespace bhop::active {
                 const auto session_id = get_peer_session_id(peer.node_id);
                 if (session_id == std::nullopt) {
                     // This is a handshake request for a new session from a node we don't have any previous session with
-
                     // Generate our X25519 secret, get the HKDF output and our AES keys and transmit the handshake response
-                    if (!send_handshake_response_packet(packet, peer.node_id)) {
+                    if (!send_handshake_response_packet(packet, peer.node_id, std::nullopt)) {
                         continue;
                     }
-
-                    // TODO: Start the data packet pending timer
-
                     return true;
                 }
 
                 // We have an existing session (pending or established) with this peer
-                const auto& session = m_sessions[session_id.value()];
+                auto& session = m_sessions[session_id.value()];
                 switch (session.normal.state) {
                     case state_t::NONE:
                         // Already handled above. Unreachable
@@ -823,32 +821,35 @@ namespace bhop::active {
                                                         m_device_identity.node_id.size());
                             if (ret > 0) {
                                 // Our ID is higher. We have to build and send a response packet to our peer
-                                if (!send_handshake_response_packet(packet, peer.node_id)) {
+                                // and replace our old pending initiator session since we lost the tiebreak
+                                if (!send_handshake_response_packet(packet, peer.node_id, session_id.value(), true)) {
                                     continue;
                                 }
                             } else {
                                 // Our ID is lower. We ignore this initiation request
-                                // and they have to send a response packet to us
+                                // and they have to send a response packet to us.
+                                // Just update the last seen handshake timestamp for this peer
+                                session.last_seen_handshake = system_t::now_ms();
                             }
                         } else {
                             // Peer wants to replace a pending session with us
-                            // Work in the tentative session data slot till verified
-                            add_tentative_session(packet, session);
+                            if (!send_handshake_response_packet(packet, peer.node_id, session_id.value())) {
+                                continue;
+                            }
                         }
                         break;
 
                     case state_t::ESTABLISHED:
                         // Peer wants to replace an already established session with us
-                        // Work in the tentative session data slot till verified
-                        add_tentative_session(packet, session);
+                        if (!send_handshake_response_packet(packet, peer.node_id, session_id.value())) {
+                            continue;
+                        }
                         break;
                 }
-
                 return true;
             }
 
-            // Should be unreachable
-            std::unreachable();
+            // All the contacts matching the prefix fail the checks. Relay packet
             return false;
         }
 
