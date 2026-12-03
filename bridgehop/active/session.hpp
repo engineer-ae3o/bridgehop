@@ -2,6 +2,7 @@
 
 
 #include "active/filesystem.hpp"
+#include "active/rate_limit.hpp"
 #include "utils/constants.hpp"
 #include "utils/platform.hpp"
 #include "utils/config.hpp"
@@ -319,6 +320,9 @@ namespace bhop::active {
         node_timer_t<mutex_t, timers_t, transport_t, true>&     m_node_timer;
         config_t<transport_t, filesystem_t, timers_t, mutex_t>& m_config;
 
+        // Initiator handshake packets rate limit
+        rate_limit_t<system_t, config::MAX_PEERS_TO_RATE_LIMIT> m_rate_limit{};
+
         // The X25519 key pair used in a handshake
         struct x25519_keys_t {
             types::x25519_key_t private_key{};
@@ -391,9 +395,6 @@ namespace bhop::active {
             // Session data for normal and tentative sessions
             normal_session_t    normal{};
             tentative_session_t tentative{};
-
-            // Last seen handshake packet from peer
-            tick_type_t last_seen_handshake{};
         };
 
         // Table of sessions. Indexed with the session ID
@@ -450,7 +451,11 @@ namespace bhop::active {
             const auto* header = packet::get_header_of(packet);
             const auto* body   = packet::get_handshake_body(packet);
 
-            // TODO: Rate limit the handshake packet
+            // Rate limit the handshake packet. Determine whether we've seen a
+            // handshake initiation packet from this same peer within an interval
+            if (m_rate_limit.is_node_id_to_be_ignored(peer.node_id)) {
+                return false;
+            }
 
             // Check that the received handshake is greater than the one we have saved for this peer
             if (body->handshake_counter <= peer.handshake_counter) {
@@ -640,8 +645,10 @@ namespace bhop::active {
                 .receive_iv  = output.i2r_iv,
                 .receive_key = output.i2r_key,
             };
-            session.normal.timestamp    = system_t::now_ms();
-            session.last_seen_handshake = system_t::now_ms();
+            session.normal.timestamp = system_t::now_ms();
+
+            // Update the rate limit table with this peer
+            m_rate_limit.add_node_id(peer);
 
             if (replace_old_session) {
                 session.normal.state                 = state_t::PENDING;
@@ -771,7 +778,7 @@ namespace bhop::active {
         }
 
         // Handlers for the different packet types
-        bool handler_handshake_initiate(std::span<const uint8_t> packet) {
+        [[nodiscard]] bool handler_handshake_initiate(std::span<const uint8_t> packet) {
             const auto* header = packet::get_header_of(packet);
 
             // Get the number of contacts we have saved that match the prefix of the sender
@@ -828,8 +835,8 @@ namespace bhop::active {
                             } else {
                                 // Our ID is lower. We ignore this initiation request
                                 // and they have to send a response packet to us.
-                                // Just update the last seen handshake timestamp for this peer
-                                session.last_seen_handshake = system_t::now_ms();
+                                // Just update the rate limit with this peer
+                                m_rate_limit.add_node_id(peer.node_id);
                             }
                         } else {
                             // Peer wants to replace a pending session with us
@@ -853,7 +860,7 @@ namespace bhop::active {
             return false;
         }
 
-        bool handler_handshake_response(std::span<const uint8_t> packet) {
+        [[nodiscard]] bool handler_handshake_response(std::span<const uint8_t> packet) {
             const auto* header = packet::get_header_of(packet);
             const auto* body   = packet::get_handshake_body(packet);
 
@@ -867,7 +874,7 @@ namespace bhop::active {
             return true;
         }
 
-        bool handler_message_data(std::span<const uint8_t> packet) {
+        [[nodiscard]] bool handler_message_data(std::span<const uint8_t> packet) {
             const auto* header  = packet::get_header_of(packet);
             const auto* body    = packet::get_handshake_body(packet);
             const auto  message = packet::get_message_data(packet);
@@ -883,7 +890,7 @@ namespace bhop::active {
             return true;
         }
 
-        bool handler_message_ack(std::span<const uint8_t> packet) {
+        [[nodiscard]] bool handler_message_ack(std::span<const uint8_t> packet) {
             const auto* header = packet::get_header_of(packet);
             const auto* body   = packet::get_message_ack_body(packet);
 
@@ -897,7 +904,7 @@ namespace bhop::active {
             return true;
         }
 
-        bool handler_session_close(std::span<const uint8_t> packet) {
+        [[nodiscard]] bool handler_session_close(std::span<const uint8_t> packet) {
             const auto* header = packet::get_header_of(packet);
             const auto* body   = packet::get_close_body(packet);
 
