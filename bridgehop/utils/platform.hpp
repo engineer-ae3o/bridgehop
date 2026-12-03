@@ -143,13 +143,13 @@ namespace bhop::platform {
     };
 
     template<class T>
-    concept sha256 = requires(std::span<const uint8_t>    data,
-                              std::span<const uint8_t>    hash_salt,
-                              types::sha256_digest_t&     digest,
-                              const types::x25519_key_t&  ikm,
-                              const types::hkdf_info_t&   info,
-                              const types::hkdf_salt_t&   hkdf_salt,
-                              const types::hkdf_output_t& output) {
+    concept sha256 = requires(std::span<const uint8_t>   data,
+                              std::span<const uint8_t>   hash_salt,
+                              types::sha256_digest_t&    digest,
+                              const types::x25519_key_t& ikm,
+                              const types::hkdf_info_t&  info,
+                              const types::hkdf_salt_t&  hkdf_salt,
+                              types::hkdf_output_t&      output) {
         // Hash data with SHA256
         { T::hash(data, hash_salt, digest) };
         // Expand the X25519 shared secret into the data to serve as the session keys

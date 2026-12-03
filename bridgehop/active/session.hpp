@@ -116,7 +116,7 @@ namespace bhop::active {
                     if (forcefully_drop) {
                         // If the session is to be dropped regardless of our state,
                         // we just erase all of our state with the peer and return
-                        on_session_close(sid, reason);
+                        on_session_close(sid, reason, event_t::SESSION_FAILED_TO_OPEN);
                         return types::error_t::ERR_OK;
                     } else {
                         // Return a plain error since a close packet cannot be sent
@@ -127,7 +127,7 @@ namespace bhop::active {
                     // Session already exists in the established state with the peer
                     // We can send the close packet without any extra logic needed
                     send_close_packet(sid, reason);
-                    on_session_close(sid, reason);
+                    on_session_close(sid, reason, event_t::SESSION_CLOSED);
                     return types::error_t::ERR_OK;
             }
 
@@ -223,11 +223,9 @@ namespace bhop::active {
                 message,
                 message_packet.data);
 
-            // Increment the send counter before transmitting the message packet, update
-            // the session timestamp since an event has occurred andsave the message auth
-            // tag and mark the slot as used
+            // Increment the send counter before transmitting the message packet,
+            // save the message auth tag and mark the slot as used
             session.normal.send_counter++;
-            session.normal.timestamp                           = system_t::now_ms();
             session.pending_sent_messages[free_msg_id.value()] = {
                 .is_slot_used = true,
                 .auth_tag     = message_packet.body.auth_tag,
@@ -244,6 +242,10 @@ namespace bhop::active {
         // Return true if packet was processed by us. false if the packet is to be relayed
         [[nodiscard]] bool is_packet_for_us(std::span<const uint8_t> packet) {
             const auto* header = packet::get_header_of(packet);
+            if (header == nullptr) {
+                // Header too small for us to process. Relay
+                return false;
+            }
 
             // We only support communication to only v1 devices
             if (((header->frame_byte >> constants::VERSION_BIT_POS) & constants::VERSION_BIT_MASK) !=
@@ -760,23 +762,25 @@ namespace bhop::active {
         }
 
         // Reports all pending messages as failed, erases the session state and calls the event sink
-        void on_session_close(sid_t sid, types::close_reason_t reason) {
-            // Report all messages waiting for confirmation as failed
-            for (msg_id_t i = 0; i < config::MAX_MESSAGES_SEND_ALLOWED; i++) {
-                if (m_sessions[sid].pending_sent_messages[i].is_slot_used) {
-                    // Inform the user through the sink that this pending message has failed to be confirmed
-                    m_config.event_sink(
-                        m_config.arg, event_t::MESSAGE_SEND_FAILED, msg_send_event_t{m_sessions[sid].peer_id, i});
-                }
-            }
+        void on_session_close(sid_t sid, types::close_reason_t close_reason, event_t close_event) {
+            // Save used state locally since the session is going to be erased
+            const auto peer_id = m_sessions[sid].peer_id;
+            const auto pending = m_sessions[sid].pending_sent_messages;
 
             // Erase all state about this session and stop any running timers
-            const types::node_id_t peer_id = m_sessions[sid].peer_id;
             m_node_timer.end_session_timer(sid);
             system_t::secure_memset(utils::get_byte_span(m_sessions[sid]));
 
+            // Report all messages waiting for confirmation as failed
+            for (msg_id_t i = 0; i < config::MAX_MESSAGES_SEND_ALLOWED; i++) {
+                if (pending[i].is_slot_used) {
+                    // Inform the user through the sink that this pending message has failed to be confirmed
+                    m_config.event_sink(m_config.arg, event_t::MESSAGE_SEND_FAILED, msg_send_event_t{peer_id, i});
+                }
+            }
+
             // Inform the user through the sink that the session has been closed
-            m_config.event_sink(m_config.arg, event_t::SESSION_CLOSED, session_close_t{peer_id, reason});
+            m_config.event_sink(m_config.arg, close_event, session_close_t{peer_id, close_reason});
         }
 
         // Handlers for the different packet types

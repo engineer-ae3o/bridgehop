@@ -64,6 +64,9 @@ namespace bhop::packet {
     // Returns a pointer to the header of a given packet. Also checks the length
     // of the packet and makes sure its at least the size of the packet header.
     [[nodiscard]] inline header_t* get_header_of(std::span<uint8_t> packet) {
+        if (packet.size() < constants::HEADER_PACKET_SIZE) {
+            return nullptr;
+        }
 #if defined(__cpp_lib_start_lifetime_as)
         return std::start_lifetime_as<header_t>(packet.data());
 #else
@@ -72,6 +75,9 @@ namespace bhop::packet {
     }
 
     [[nodiscard]] inline const header_t* get_header_of(std::span<const uint8_t> packet) {
+        if (packet.size() < constants::HEADER_PACKET_SIZE) {
+            return nullptr;
+        }
 #if defined(__cpp_lib_start_lifetime_as)
         return std::start_lifetime_as<header_t>(packet.data());
 #else

@@ -152,10 +152,10 @@ namespace test {
             (void)salt;
             (void)digest;
         }
-        static void hkdf(const bhop::types::x25519_key_t&  ikm,
-                         const bhop::types::hkdf_info_t&   info,
-                         const bhop::types::hkdf_salt_t&   hkdf_salt,
-                         const bhop::types::hkdf_output_t& output) {
+        static void hkdf(const bhop::types::x25519_key_t& ikm,
+                         const bhop::types::hkdf_info_t&  info,
+                         const bhop::types::hkdf_salt_t&  hkdf_salt,
+                         bhop::types::hkdf_output_t&      output) {
             (void)ikm;
             (void)info;
             (void)hkdf_salt;
