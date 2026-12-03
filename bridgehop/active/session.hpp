@@ -170,8 +170,9 @@ namespace bhop::active {
             // Find any free slot for storing this message's auth tag
             std::optional<msg_id_t> free_msg_id = std::nullopt;
             for (msg_id_t i = 0; i < config::MAX_MESSAGES_SEND_ALLOWED; i++) {
-                if (session.pending_sent_messages[i].is_slot_used) {
-                    free_msg_id = i;
+                if (!session.pending_sent_messages[i].is_slot_used) {
+                    session.pending_sent_messages[i].is_slot_used = true;
+                    free_msg_id                                   = i;
                     break;
                 }
             }
@@ -628,10 +629,12 @@ namespace bhop::active {
             // Get the HKDF output
             sha256_t::hkdf(shared_secret, hkdf_info, hkdf_salt, output);
 
-            // Check if the we already have an existing session with this peer
+            // Check if we already have an existing session with this peer
+            bool is_new_session = false;
             if (sid == std::nullopt) {
                 // Get a free session slot and save this new session
-                sid = get_new_session_id();
+                sid            = get_new_session_id();
+                is_new_session = true;
             }
 
             // Save the newly derived AES keys and IV to the tentative session slot
@@ -645,19 +648,18 @@ namespace bhop::active {
                 .receive_iv  = output.i2r_iv,
                 .receive_key = output.i2r_key,
             };
-            session.normal.timestamp = system_t::now_ms();
-
-            // Update the rate limit table with this peer
-            m_rate_limit.add_node_id(peer);
-
-            if (replace_old_session) {
+            if (is_new_session || replace_old_session) {
                 session.normal.state                 = state_t::PENDING;
                 session.normal.is_initiator          = false;
                 session.normal.keys                  = {};
                 session.normal.send_counter          = constants::SEND_COUNTER_STARTING_VALUE;
                 session.normal.highest_send_ctr_seen = 0;
                 session.normal.sliding_window        = 0;
+                session.normal.timestamp             = system_t::now_ms();
             }
+
+            // Update the rate limit table with this peer
+            m_rate_limit.add_node_id(peer);
 
             // Build the handshake response packet
             const handshake_packet_t handshake_packet = {
@@ -876,7 +878,7 @@ namespace bhop::active {
 
         [[nodiscard]] bool handler_message_data(std::span<const uint8_t> packet) {
             const auto* header  = packet::get_header_of(packet);
-            const auto* body    = packet::get_handshake_body(packet);
+            const auto* body    = packet::get_message_body(packet);
             const auto  message = packet::get_message_data(packet);
 
             // TODO

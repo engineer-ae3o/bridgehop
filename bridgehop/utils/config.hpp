@@ -55,7 +55,7 @@ namespace bhop::config {
 
     // Handshake rate limit: the minimum time that has to pass before another peer can send a handshake
     constexpr inline uint32_t MINIMUM_INTERVAL_PER_HANDSHAKE_ATTEMPT_MS = 5 * 1000;
-    constexpr inline uint32_t MAX_PEERS_TO_RATE_LIMIT                   = 10;
+    constexpr inline uint32_t MAX_PEERS_TO_RATE_LIMIT                   = 20;
 
     // When transmitting a message ack packet, it is copied and transmitted a given number of times;
     // each within a a random delay within this given range of the other.

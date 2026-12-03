@@ -274,8 +274,16 @@ namespace bhop::active {
             // Set the starting handshake counter value
             m_device_identity.handshake_counter = constants::DEVICE_STARTING_HANDSHAKE_COUNTER;
 
-            // We now have our complete device identity. Write back to the file
+            // We now have our complete device identity. Write back to the config file
             m_config.filesystem.write(types::file_t::CONFIG, utils::get_byte_span(m_device_identity), 0);
+
+            // Zero out the contacts file
+            for (uint32_t i = 0; i < config::MAX_CONTACTS; i++) {
+                // Construct the new contact and write back to the file with the index as the file offset
+                const contact_slot_t contact = {};
+                m_config.filesystem.write(
+                    types::file_t::CONTACTS, utils::get_byte_span(contact), i * sizeof(contact_slot_t));
+            }
         }
 
         types::error_t load_then_check_credentials() {

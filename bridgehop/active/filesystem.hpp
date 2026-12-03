@@ -18,14 +18,6 @@ namespace bhop::active {
     class file_storage_t {
     public:
         explicit file_storage_t(filesystem_t& filesystem) : m_filesystem(filesystem) {
-            // Get the number of contacts once at startup
-            for (uint32_t i = 0; i < config::MAX_CONTACTS; i++) {
-                contact_slot_t slot;
-                m_filesystem.read(types::file_t::CONTACTS, utils::get_byte_span(slot), i * sizeof(contact_slot_t));
-                if (slot.used) {
-                    m_num_contacts++;
-                }
-            }
         }
 
         // Add a contact with its ID
@@ -41,7 +33,6 @@ namespace bhop::active {
                     const contact_slot_t contact = {.used = true, .node_id = node_id, .handshake_counter = 0};
                     m_filesystem.write(
                         types::file_t::CONTACTS, utils::get_byte_span(contact), i * sizeof(contact_slot_t));
-                    m_num_contacts++;
                     return types::error_t::ERR_OK;
                 }
             }
@@ -56,7 +47,6 @@ namespace bhop::active {
                 if (slot.used && slot.node_id == node_id) {
                     slot.used = false;
                     m_filesystem.write(types::file_t::CONTACTS, utils::get_byte_span(slot), i * sizeof(contact_slot_t));
-                    m_num_contacts--;
                     return types::error_t::ERR_OK;
                 }
             }
@@ -76,8 +66,16 @@ namespace bhop::active {
         }
 
         // Gets the number of contacts stored. Also self explanatory
-        [[nodiscard]] uint32_t get_num_contacts() const {
-            return m_num_contacts;
+        [[nodiscard]] uint32_t get_num_contacts() {
+            uint32_t num_contacts = 0;
+            for (uint32_t i = 0; i < config::MAX_CONTACTS; i++) {
+                contact_slot_t slot;
+                m_filesystem.read(types::file_t::CONTACTS, utils::get_byte_span(slot), i * sizeof(contact_slot_t));
+                if (slot.used) {
+                    num_contacts++;
+                }
+            }
+            return num_contacts;
         }
 
         // Returns the byte offset of the given contatct's slot in the contacts file
@@ -133,7 +131,6 @@ namespace bhop::active {
 
     private:
         filesystem_t& m_filesystem;
-        uint32_t      m_num_contacts = 0;
     };
 
 } // namespace bhop::active
