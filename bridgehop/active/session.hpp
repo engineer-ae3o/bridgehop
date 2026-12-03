@@ -41,9 +41,10 @@ namespace bhop::active {
                            types::sha256_salt_t&                                   packet_id_salt,
                            dedupe::cache_t<system_t, config::DEDUPE_CACHE_SIZE>&   dedupe_cache,
                            node_timer_t<mutex_t, timers_t, transport_t, true>&     node_timer,
-                           config_t<transport_t, filesystem_t, timers_t, mutex_t>& config)
+                           config_t<transport_t, filesystem_t, timers_t, mutex_t>& config,
+                           uint32_t&                                               debug_counter)
             : m_device_identity(device_identity), m_file_storage(file_storage), m_packet_id_salt(packet_id_salt),
-              m_cache(dedupe_cache), m_node_timer(node_timer), m_config(config) {
+              m_cache(dedupe_cache), m_node_timer(node_timer), m_config(config), m_debug_counter(debug_counter) {
         }
 
         ~session_t() {
@@ -239,11 +240,17 @@ namespace bhop::active {
             return free_msg_id.value();
         }
 
+        // Return true if we have a session (in any state) with a peer
+        [[nodiscard]] bool has_session_with(const types::node_id_t& peer) const {
+            return get_peer_session_id(peer) != std::nullopt;
+        }
+
         // Return true if packet was processed by us. false if the packet is to be relayed
         [[nodiscard]] bool is_packet_for_us(std::span<const uint8_t> packet) {
             const auto* header = packet::get_header_of(packet);
             if (header == nullptr) {
                 // Header too small for us to process. Relay
+                m_debug_counter++;
                 return false;
             }
 
@@ -251,18 +258,21 @@ namespace bhop::active {
             if (((header->frame_byte >> constants::VERSION_BIT_POS) & constants::VERSION_BIT_MASK) !=
                 constants::BRIDGEHOP_VERSION) {
                 // Unsupported version. Relay
+                m_debug_counter++;
                 return false;
             }
 
             // Check if we are the target of the packet
             if (header->target_id_prefix != file_storage_t<filesystem_t>::get_prefix(m_device_identity.node_id)) {
                 // The target ID prefix does not match ours. Relay
+                m_debug_counter++;
                 return false;
             }
 
             // Check if we have any ID corresponding to the received sender ID prefix saved
             if (m_file_storage.get_num_contacts_matching_prefix(header->sender_id_prefix) == 0) {
                 // We don't know the sender. Relay
+                m_debug_counter++;
                 return false;
             }
 
@@ -273,32 +283,38 @@ namespace bhop::active {
             switch (packet_type) {
                 case packet::type_t::MESSAGE_DATA:
                     if (packet.size() <= constants::DATA_PACKET_METADATA_SIZE) {
+                        m_debug_counter++;
                         return false;
                     }
                     return handler_message_data(packet);
                 case packet::type_t::HANDSHAKE_INITIATE:
                     if (packet.size() != constants::HANDSHAKE_FULL_PACKET_SIZE) {
+                        m_debug_counter++;
                         return false;
                     }
                     return handler_handshake_initiate(packet);
                 case packet::type_t::HANDSHAKE_RESPONSE:
                     if (packet.size() != constants::HANDSHAKE_FULL_PACKET_SIZE) {
+                        m_debug_counter++;
                         return false;
                     }
                     return handler_handshake_response(packet);
                 case packet::type_t::MESSAGE_ACK:
                     if (packet.size() != constants::MESSAGE_ACK_FULL_PACKET_SIZE) {
+                        m_debug_counter++;
                         return false;
                     }
                     return handler_message_ack(packet);
                 case packet::type_t::SESSION_CLOSE:
                     if (packet.size() != constants::CLOSE_FULL_PACKET_SIZE) {
+                        m_debug_counter++;
                         return false;
                     }
                     return handler_session_close(packet);
             }
 
             // Unknown packet type. Relay
+            m_debug_counter++;
             return false;
         }
 
@@ -322,6 +338,8 @@ namespace bhop::active {
         dedupe::cache_t<system_t, config::DEDUPE_CACHE_SIZE>&   m_cache;
         node_timer_t<mutex_t, timers_t, transport_t, true>&     m_node_timer;
         config_t<transport_t, filesystem_t, timers_t, mutex_t>& m_config;
+
+        uint32_t& m_debug_counter;
 
         // Initiator handshake packets rate limit
         rate_limit_t<system_t, config::MAX_PEERS_TO_RATE_LIMIT> m_rate_limit{};
@@ -457,11 +475,13 @@ namespace bhop::active {
             // Rate limit the handshake packet. Determine whether we've seen a
             // handshake initiation packet from this same peer within an interval
             if (m_rate_limit.is_node_id_to_be_ignored(peer.node_id)) {
+                m_debug_counter++;
                 return false;
             }
 
             // Check that the received handshake is greater than the one we have saved for this peer
             if (body->handshake_counter <= peer.handshake_counter) {
+                m_debug_counter++;
                 return false;
             }
 
@@ -476,6 +496,7 @@ namespace bhop::active {
 
             // Check that the derived node ID of the peer matches what we have stored
             if (derived_peer_node_id != peer.node_id) {
+                m_debug_counter++;
                 return false;
             }
 
@@ -489,8 +510,13 @@ namespace bhop::active {
             };
 
             // Validate the received signature of the peer
-            return ed25519_t::verify_signature(
-                body->ed25519_pub_key, utils::get_byte_span(signed_initiator_data), body->ed25519_signature);
+            if (!ed25519_t::verify_signature(
+                    body->ed25519_pub_key, utils::get_byte_span(signed_initiator_data), body->ed25519_signature)) {
+                m_debug_counter++;
+                return false;
+            }
+
+            return true;
         }
 
         // Builds and transmits a handshake initiation packet
@@ -818,7 +844,7 @@ namespace bhop::active {
                 }
 
                 // We have an existing session (pending or established) with this peer
-                auto& session = m_sessions[session_id.value()];
+                const auto& session = m_sessions[session_id.value()];
                 switch (session.normal.state) {
                     case state_t::NONE:
                         // Already handled above. Unreachable

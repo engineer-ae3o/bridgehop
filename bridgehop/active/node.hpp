@@ -107,6 +107,9 @@ namespace bhop::active {
             }
 
             utils::scoped_lock_t lock(m_config.mutex);
+            if (peer == m_device_identity.node_id) [[unlikely]] {
+                return types::error_t::ERR_INVALID_ARG;
+            }
             if (!m_storage.is_contact_stored(peer)) [[unlikely]] {
                 return types::error_t::ERR_CONTACT_NOT_EXIST;
             }
@@ -125,7 +128,10 @@ namespace bhop::active {
             }
 
             utils::scoped_lock_t lock(m_config.mutex);
-            if (!m_storage.is_contact_stored(peer) || peer == m_device_identity.node_id) [[unlikely]] {
+            if (peer == m_device_identity.node_id) [[unlikely]] {
+                return types::error_t::ERR_INVALID_ARG;
+            }
+            if (!m_storage.is_contact_stored(peer)) [[unlikely]] {
                 return types::error_t::ERR_CONTACT_NOT_EXIST;
             }
 
@@ -141,6 +147,9 @@ namespace bhop::active {
             }
 
             utils::scoped_lock_t lock(m_config.mutex);
+            if (peer == m_device_identity.node_id) [[unlikely]] {
+                return std::unexpected(types::error_t::ERR_INVALID_ARG);
+            }
             if (!m_storage.is_contact_stored(peer)) [[unlikely]] {
                 return std::unexpected(types::error_t::ERR_CONTACT_NOT_EXIST);
             }
@@ -156,7 +165,12 @@ namespace bhop::active {
             if (!m_is_initialized) [[unlikely]] {
                 return types::error_t::ERR_INVALID_STATE;
             }
+
             utils::scoped_lock_t lock(m_config.mutex);
+            if (node_id == m_device_identity.node_id) [[unlikely]] {
+                return types::error_t::ERR_INVALID_ARG;
+            }
+
             return m_storage.add_contact(node_id);
         }
 
@@ -165,7 +179,15 @@ namespace bhop::active {
             if (!m_is_initialized) [[unlikely]] {
                 return types::error_t::ERR_INVALID_STATE;
             }
+
             utils::scoped_lock_t lock(m_config.mutex);
+            if (node_id == m_device_identity.node_id) [[unlikely]] {
+                return types::error_t::ERR_INVALID_ARG;
+            }
+            if (m_sessions.has_session_with(node_id)) [[unlikely]] {
+                (void)close(node_id);
+            }
+
             return m_storage.delete_contact(node_id);
         }
 
@@ -173,7 +195,12 @@ namespace bhop::active {
             if (!m_is_initialized) [[unlikely]] {
                 return false;
             }
+
             utils::scoped_lock_t lock(m_config.mutex);
+            if (node_id == m_device_identity.node_id) [[unlikely]] {
+                return false;
+            }
+
             return m_storage.is_contact_stored(node_id);
         }
 
@@ -238,7 +265,8 @@ namespace bhop::active {
                   rng_t,
                   sha256_t,
                   system_t>
-            m_sessions{m_device_identity, m_storage, m_packet_id_salt, m_cache, m_node_timer, m_config};
+            m_sessions{
+                m_device_identity, m_storage, m_packet_id_salt, m_cache, m_node_timer, m_config, m_debug_counter};
 
         void cleanup() {
             {
@@ -315,6 +343,7 @@ namespace bhop::active {
             auto* node = static_cast<node_t*>(arg);
             if (!node->m_is_initialized || packet.size() < constants::MINIMUM_PACKET_SIZE ||
                 packet.size() > config::TRANSPORT_MTU_BYTES) {
+                node->m_debug_counter++;
                 return;
             }
             utils::scoped_lock_t lock(node->m_config.mutex);

@@ -58,7 +58,6 @@ namespace bhop::utils {
 
         // Cache the packet ID
         cache.insert_packet(packet_id);
-
         return false;
     }
 
