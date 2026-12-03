@@ -8,7 +8,7 @@
 
 namespace bhop::utils {
 
-    constexpr auto ceil_div(std::unsigned_integral auto top, std::unsigned_integral auto bottom) {
+    consteval auto ceil_div(std::unsigned_integral auto top, std::unsigned_integral auto bottom) {
         return (static_cast<decltype(bottom)>(top) + (bottom - 1)) / bottom;
     }
 

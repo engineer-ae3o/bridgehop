@@ -567,7 +567,7 @@ namespace bhop::active {
             // Transmit the handshake packet
             transmit_packet(utils::get_byte_span(handshake_packet));
 
-            // TODO: Start the handshake response packet recption timer
+            // TODO: Start the handshake response packet timer
         }
 
         // Builds and transmits a handshake response packet
