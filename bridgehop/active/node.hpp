@@ -34,10 +34,14 @@ namespace bhop::active {
              platform::system      system_t>
     class node_t {
     public:
-        node_t() = default;
+        node_t(const config_t<transport_t, filesystem_t, timers_t, mutex_t>& config) : m_config(config) {
+            // The mutex has to be initialized from the creation of the object till its destruction
+            m_config.mutex.init();
+        }
 
         ~node_t() {
             (void)deinit();
+            m_config.mutex.deinit();
         }
 
         node_t(const node_t&)            = delete;
@@ -46,34 +50,27 @@ namespace bhop::active {
         node_t& operator=(node_t&&)      = delete;
 
         // Initialize the library as an active node
-        types::error_t init(const config_t<transport_t, filesystem_t, timers_t, mutex_t>& config) {
+        types::error_t init() {
+            utils::scoped_lock_t lock(m_config.mutex);
+
             if (m_is_initialized) {
                 return types::error_t::ERR_INVALID_STATE;
             }
-
-            if (config.event_sink == nullptr) {
+            if (m_config.event_sink == nullptr) {
                 return types::error_t::ERR_INVALID_ARG;
             }
 
-            // Copy passed in configuration
-            m_config = config;
-
-            // Initialize the mutex and take it
-            m_config.mutex.init();
-            m_config.mutex.take();
-
             // Initialize other used resources
             m_config.transport.init(on_packet_reception, this);
-            m_config.filesystem.init();
             m_config.timer.init();
+            m_config.filesystem.init();
 
             if (m_config.is_first_boot) [[unlikely]] {
                 // Perform one time setup on first boot
                 one_time_setup();
             } else [[likely]] {
-                // Validate the just read credentials
+                // Load the credentials from the config file then validate them
                 if (auto ret = load_then_check_credentials(); ret != types::error_t::ERR_OK) {
-                    m_config.mutex.give();
                     cleanup();
                     return ret;
                 }
@@ -83,12 +80,12 @@ namespace bhop::active {
             rng_t::get(utils::get_byte_span(m_packet_id_salt));
 
             m_is_initialized = true;
-            m_config.mutex.give();
             return types::error_t::ERR_OK;
         }
 
         // This tears down all active sessions when deinitializing the library
         types::error_t deinit() {
+            utils::scoped_lock_t lock(m_config.mutex);
             if (!m_is_initialized) {
                 return types::error_t::ERR_INVALID_STATE;
             }
@@ -101,11 +98,11 @@ namespace bhop::active {
 
         // Open a connection explictly to another peer
         types::error_t open(const types::node_id_t& peer) {
+            utils::scoped_lock_t lock(m_config.mutex);
+
             if (!m_is_initialized) [[unlikely]] {
                 return types::error_t::ERR_INVALID_STATE;
             }
-
-            utils::scoped_lock_t lock(m_config.mutex);
             if (peer == m_device_identity.node_id) [[unlikely]] {
                 return types::error_t::ERR_INVALID_ARG;
             }
@@ -123,11 +120,11 @@ namespace bhop::active {
         // them until they send a new handshake. And they won't realize this till they timeout
         // So setting it is not recommended unless an immediate shutdown is needed
         types::error_t close(const types::node_id_t& peer, bool forcefully_drop_session = false) {
+            utils::scoped_lock_t lock(m_config.mutex);
+
             if (!m_is_initialized) [[unlikely]] {
                 return types::error_t::ERR_INVALID_STATE;
             }
-
-            utils::scoped_lock_t lock(m_config.mutex);
             if (peer == m_device_identity.node_id) [[unlikely]] {
                 return types::error_t::ERR_INVALID_ARG;
             }
@@ -142,11 +139,11 @@ namespace bhop::active {
         // Returns the ID of the sent message while it waits for a confirmation from the peer
         [[nodiscard]] std::expected<msg_id_t, types::error_t> send(const types::node_id_t&  peer,
                                                                    std::span<const uint8_t> msg) {
+            utils::scoped_lock_t lock(m_config.mutex);
+
             if (!m_is_initialized) [[unlikely]] {
                 return std::unexpected(types::error_t::ERR_INVALID_STATE);
             }
-
-            utils::scoped_lock_t lock(m_config.mutex);
             if (peer == m_device_identity.node_id) [[unlikely]] {
                 return std::unexpected(types::error_t::ERR_INVALID_ARG);
             }
@@ -162,11 +159,11 @@ namespace bhop::active {
 
         // Add a contact with its ID
         types::error_t add_contact(const types::node_id_t& node_id) {
+            utils::scoped_lock_t lock(m_config.mutex);
+
             if (!m_is_initialized) [[unlikely]] {
                 return types::error_t::ERR_INVALID_STATE;
             }
-
-            utils::scoped_lock_t lock(m_config.mutex);
             if (node_id == m_device_identity.node_id) [[unlikely]] {
                 return types::error_t::ERR_INVALID_ARG;
             }
@@ -176,11 +173,11 @@ namespace bhop::active {
 
         // Remove a contact with its ID
         types::error_t delete_contact(const types::node_id_t& node_id) {
+            utils::scoped_lock_t lock(m_config.mutex);
+
             if (!m_is_initialized) [[unlikely]] {
                 return types::error_t::ERR_INVALID_STATE;
             }
-
-            utils::scoped_lock_t lock(m_config.mutex);
             if (node_id == m_device_identity.node_id) [[unlikely]] {
                 return types::error_t::ERR_INVALID_ARG;
             }
@@ -191,11 +188,11 @@ namespace bhop::active {
         }
 
         [[nodiscard]] bool is_contact_stored(const types::node_id_t& node_id) {
+            utils::scoped_lock_t lock(m_config.mutex);
+
             if (!m_is_initialized) [[unlikely]] {
                 return false;
             }
-
-            utils::scoped_lock_t lock(m_config.mutex);
             if (node_id == m_device_identity.node_id) [[unlikely]] {
                 return false;
             }
@@ -205,28 +202,28 @@ namespace bhop::active {
 
         // Gets the number of stored contacts. Don't need to say anything else
         [[nodiscard]] std::optional<uint32_t> get_num_contacts() {
+            utils::scoped_lock_t lock(m_config.mutex);
             if (!m_is_initialized) [[unlikely]] {
                 return std::nullopt;
             }
-            utils::scoped_lock_t lock(m_config.mutex);
             return m_storage.get_num_contacts();
         }
 
         // Gets our node ID. Self explantory
         [[nodiscard]] std::optional<types::node_id_t> get_our_node_id() {
+            utils::scoped_lock_t lock(m_config.mutex);
             if (!m_is_initialized) [[unlikely]] {
                 return std::nullopt;
             }
-            utils::scoped_lock_t lock(m_config.mutex);
             return m_device_identity.node_id;
         }
 
         // Gets the debug counter. Pretty self explanatory
-        [[nodiscard]] std::optional<uint32_t> get_debug_counter() const {
+        [[nodiscard]] std::optional<uint32_t> get_debug_counter() {
+            utils::scoped_lock_t lock(m_config.mutex);
             if (!m_is_initialized) [[unlikely]] {
                 return std::nullopt;
             }
-            // No need for a lock. 32 bit loads are already atomic on relevant architectures
             return m_debug_counter;
         }
 
@@ -268,20 +265,16 @@ namespace bhop::active {
                 m_device_identity, m_storage, m_packet_id_salt, m_cache, m_node_timer, m_config, m_debug_counter};
 
         void cleanup() {
-            {
-                utils::scoped_lock_t lock(m_config.mutex);
-                m_sessions.close_all();
-                m_cache.erase();
-                m_node_timer.cancel_all();
-                system_t::secure_memset(utils::get_byte_span(m_device_identity));
-                system_t::secure_memset(utils::get_byte_span(m_packet_id_salt));
-                m_config.timer.deinit();
-                m_config.filesystem.deinit();
-                m_config.transport.deinit();
-                m_debug_counter  = {};
-                m_is_initialized = false;
-            }
-            m_config.mutex.deinit();
+            m_sessions.close_all();
+            m_cache.erase();
+            m_node_timer.cancel_all();
+            system_t::secure_memset(utils::get_byte_span(m_device_identity));
+            system_t::secure_memset(utils::get_byte_span(m_packet_id_salt));
+            m_config.timer.deinit();
+            m_config.filesystem.deinit();
+            m_config.transport.deinit();
+            m_debug_counter  = {};
+            m_is_initialized = false;
         }
 
         void one_time_setup() {
@@ -339,12 +332,12 @@ namespace bhop::active {
         }
 
         static void on_packet_reception(void* arg, std::span<const uint8_t> packet) {
-            auto* node = static_cast<node_t*>(arg);
+            auto*                node = static_cast<node_t*>(arg);
+            utils::scoped_lock_t lock(node->m_config.mutex);
+
             if (!node->m_is_initialized) {
                 return;
             }
-            utils::scoped_lock_t lock(node->m_config.mutex);
-
             if (packet.size() < constants::MINIMUM_PACKET_SIZE || packet.size() > config::TRANSPORT_MTU_BYTES) {
                 node->m_debug_counter++;
                 return;
