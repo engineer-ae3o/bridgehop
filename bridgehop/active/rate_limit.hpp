@@ -16,11 +16,24 @@ namespace bhop::active {
     class rate_limit_t {
     public:
         constexpr void add_node_id(const types::node_id_t& peer) {
-            auto*             oldest_slot = m_rate_table.data();
-            const tick_type_t now_ms      = get_now_ms();
+            // Check if the node already exists in the table and update its timestamp if it does
+            const tick_type_t now_ms = get_now_ms();
+            for (auto& [node_id, timestamp_ms] : m_rate_table) {
+                // Free this slot if it's passed its age of expiry
+                if (has_expired(timestamp_ms, now_ms)) {
+                    timestamp_ms = 0;
+                }
+                // If the node already exists in table, update the slot's timestamp
+                if ((timestamp_ms != 0) && (node_id == peer)) {
+                    timestamp_ms = now_ms;
+                    return;
+                }
+            }
+            // Insert the node ID at a free slot. If none, insert at oldest (same behaviour as the dedupe cache)
+            auto* oldest_slot = m_rate_table.data();
             for (auto& slot : m_rate_table) {
                 auto& [node_id, timestamp_ms] = slot;
-                // Free this slot up if it's passed its age of expiry
+                // Free this slot if it's passed its age of expiry
                 if (has_expired(timestamp_ms, now_ms)) {
                     timestamp_ms = 0;
                 }
@@ -42,7 +55,7 @@ namespace bhop::active {
         [[nodiscard]] constexpr bool is_node_id_to_be_ignored(const types::node_id_t& peer) {
             const tick_type_t now_ms = get_now_ms();
             for (auto& [node_id, timestamp_ms] : m_rate_table) {
-                // Free this slot up if it's passed its age of expiry
+                // Free this slot if it's passed its age of expiry
                 if (has_expired(timestamp_ms, now_ms)) {
                     timestamp_ms = 0;
                 }

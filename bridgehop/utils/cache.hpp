@@ -30,7 +30,7 @@ namespace bhop::dedupe {
             const tick_type_t now_ms      = get_now_ms();
             for (auto& slot : m_cache) {
                 auto& [packet, timestamp_ms] = slot;
-                // Free this slot up if it's passed its age of expiry
+                // Free this slot if it's passed its age of expiry
                 if (has_expired(timestamp_ms, now_ms)) {
                     timestamp_ms = 0;
                 }
@@ -52,7 +52,7 @@ namespace bhop::dedupe {
         [[nodiscard]] constexpr bool remove_packet(const types::packet_id_t& new_packet) {
             const tick_type_t now_ms = get_now_ms();
             for (auto& [packet, timestamp_ms] : m_cache) {
-                // Free this slot up if it's passed its age of expiry
+                // Free this slot if it's passed its age of expiry
                 if (has_expired(timestamp_ms, now_ms)) {
                     timestamp_ms = 0;
                 }
@@ -68,7 +68,7 @@ namespace bhop::dedupe {
         [[nodiscard]] constexpr bool is_packet_present(const types::packet_id_t& new_packet) {
             const tick_type_t now_ms = get_now_ms();
             for (auto& [packet, timestamp_ms] : m_cache) {
-                // Free this slot up if it's passed its age of expiry
+                // Free this slot if it's passed its age of expiry
                 if (has_expired(timestamp_ms, now_ms)) {
                     timestamp_ms = 0;
                 }
@@ -85,7 +85,7 @@ namespace bhop::dedupe {
             const tick_type_t now_ms = get_now_ms();
             std::size_t       total  = 0;
             for (auto& [packet, timestamp_ms] : m_cache) {
-                // Free this slot up if it's passed its age of expiry
+                // Free this slot if it's passed its age of expiry
                 if (has_expired(timestamp_ms, now_ms)) {
                     timestamp_ms = 0;
                 }

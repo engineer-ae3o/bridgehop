@@ -3,13 +3,12 @@
 
 #include "utils/constants.hpp"
 #include "utils/platform.hpp"
-#include "utils/packet.hpp"
 #include "utils/timer.hpp"
 #include "utils/cache.hpp"
 
 #include <span>
-#include <array>
 #include <cstring>
+#include <cstddef>
 #include <cstdint>
 
 
@@ -73,9 +72,8 @@ namespace bhop::utils {
                              node_timer_t<mutex_t, timers_t, transport_t, is_active_node>& node_timer,
                              dedupe::cache_t<system, N>&                                   cache,
                              const types::sha256_salt_t&                                   salt) {
-        // Check the hop count of the packet before attemptig to relay it
-        if (((packet::get_header_of(packet)->hop_count >> constants::HOP_COUNT_BIT_POS) &
-             constants::HOP_COUNT_BIT_MASK) == 0) {
+        // Check the hop count of the packet before attempting to relay it
+        if (((packet[0] >> constants::HOP_COUNT_BIT_POS) & constants::HOP_COUNT_BIT_MASK) == 0) {
             // Packet's TTL (hop count) is 0. Drop
             return;
         }

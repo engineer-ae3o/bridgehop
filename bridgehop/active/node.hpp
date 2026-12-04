@@ -87,8 +87,7 @@ namespace bhop::active {
             return types::error_t::ERR_OK;
         }
 
-        // This tears down all active sessions when deinitializing the library.
-        // It is also called from the destructor
+        // This tears down all active sessions when deinitializing the library
         types::error_t deinit() {
             if (!m_is_initialized) {
                 return types::error_t::ERR_INVALID_STATE;
@@ -122,6 +121,7 @@ namespace bhop::active {
         // `forcefully_drop_session` to true causes us to erase all our state with that peer
         // without sending anything to them. This does mean that we will ignore all packets from
         // them until they send a new handshake. And they won't realize this till they timeout
+        // So setting it is not recommended unless an immediate shutdown is needed
         types::error_t close(const types::node_id_t& peer, bool forcefully_drop_session = false) {
             if (!m_is_initialized) [[unlikely]] {
                 return types::error_t::ERR_INVALID_STATE;
@@ -138,8 +138,8 @@ namespace bhop::active {
             return m_sessions.close(peer, types::close_reason_t::CLOSED_BY_USER, forcefully_drop_session);
         }
 
-        // Send a message to a peer. Opens a session if none exists with the peer
-        // Returns the ID of the sent message while we wait for a confirmation from the peer
+        // Send a message to a peer. Attempts to open a session if none exists with the peer
+        // Returns the ID of the sent message while it waits for a confirmation from the peer
         [[nodiscard]] std::expected<msg_id_t, types::error_t> send(const types::node_id_t&  peer,
                                                                    std::span<const uint8_t> msg) {
             if (!m_is_initialized) [[unlikely]] {
@@ -184,9 +184,8 @@ namespace bhop::active {
             if (node_id == m_device_identity.node_id) [[unlikely]] {
                 return types::error_t::ERR_INVALID_ARG;
             }
-            if (m_sessions.has_session_with(node_id)) [[unlikely]] {
-                (void)close(node_id);
-            }
+            // Close any session we may have with this contact before deletion
+            (void)m_sessions.close(node_id);
 
             return m_storage.delete_contact(node_id);
         }
@@ -213,7 +212,7 @@ namespace bhop::active {
             return m_storage.get_num_contacts();
         }
 
-        // Get our node ID. Self explantory
+        // Gets our node ID. Self explantory
         [[nodiscard]] std::optional<types::node_id_t> get_our_node_id() {
             if (!m_is_initialized) [[unlikely]] {
                 return std::nullopt;
@@ -232,7 +231,7 @@ namespace bhop::active {
         }
 
     private:
-        // Has to be created first since some other members can hold a reference to its members
+        // Has to be created first since some other members hold a reference to its members
         config_t<transport_t, filesystem_t, timers_t, mutex_t> m_config{};
 
         bool     m_is_initialized{};
@@ -244,7 +243,7 @@ namespace bhop::active {
         // Random salt generated at init used for packet ID hashing
         types::sha256_salt_t m_packet_id_salt{};
 
-        // The details of the config file. Read once at boot
+        // The data in the config file. Read once at init
         config_file_t m_device_identity{};
 
         // Abstracts file operations
@@ -341,12 +340,15 @@ namespace bhop::active {
 
         static void on_packet_reception(void* arg, std::span<const uint8_t> packet) {
             auto* node = static_cast<node_t*>(arg);
-            if (!node->m_is_initialized || packet.size() < constants::MINIMUM_PACKET_SIZE ||
-                packet.size() > config::TRANSPORT_MTU_BYTES) {
-                node->m_debug_counter++;
+            if (!node->m_is_initialized) {
                 return;
             }
             utils::scoped_lock_t lock(node->m_config.mutex);
+
+            if (packet.size() < constants::MINIMUM_PACKET_SIZE || packet.size() > config::TRANSPORT_MTU_BYTES) {
+                node->m_debug_counter++;
+                return;
+            }
 
             // Decide whether to drop the packet immediately or further process it
             if (utils::drop_or_cache_packet<sha256_t>(

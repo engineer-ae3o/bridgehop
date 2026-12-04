@@ -117,7 +117,7 @@ namespace bhop::active {
                     if (forcefully_drop) {
                         // If the session is to be dropped regardless of our state,
                         // we just erase all of our state with the peer and return
-                        on_session_close(sid, reason, event_t::SESSION_FAILED_TO_OPEN);
+                        on_session_close(sid, reason, true);
                         return types::error_t::ERR_OK;
                     } else {
                         // Return a plain error since a close packet cannot be sent
@@ -128,7 +128,7 @@ namespace bhop::active {
                     // Session already exists in the established state with the peer
                     // We can send the close packet without any extra logic needed
                     send_close_packet(sid, reason);
-                    on_session_close(sid, reason, event_t::SESSION_CLOSED);
+                    on_session_close(sid, reason, false);
                     return types::error_t::ERR_OK;
             }
 
@@ -250,7 +250,6 @@ namespace bhop::active {
             const auto* header = packet::get_header_of(packet);
             if (header == nullptr) {
                 // Header too small for us to process. Relay
-                m_debug_counter++;
                 return false;
             }
 
@@ -258,21 +257,18 @@ namespace bhop::active {
             if (((header->frame_byte >> constants::VERSION_BIT_POS) & constants::VERSION_BIT_MASK) !=
                 constants::BRIDGEHOP_VERSION) {
                 // Unsupported version. Relay
-                m_debug_counter++;
                 return false;
             }
 
             // Check if we are the target of the packet
             if (header->target_id_prefix != file_storage_t<filesystem_t>::get_prefix(m_device_identity.node_id)) {
                 // The target ID prefix does not match ours. Relay
-                m_debug_counter++;
                 return false;
             }
 
             // Check if we have any ID corresponding to the received sender ID prefix saved
             if (m_file_storage.get_num_contacts_matching_prefix(header->sender_id_prefix) == 0) {
                 // We don't know the sender. Relay
-                m_debug_counter++;
                 return false;
             }
 
@@ -283,38 +279,32 @@ namespace bhop::active {
             switch (packet_type) {
                 case packet::type_t::MESSAGE_DATA:
                     if (packet.size() <= constants::DATA_PACKET_METADATA_SIZE) {
-                        m_debug_counter++;
                         return false;
                     }
                     return handler_message_data(packet);
                 case packet::type_t::HANDSHAKE_INITIATE:
                     if (packet.size() != constants::HANDSHAKE_FULL_PACKET_SIZE) {
-                        m_debug_counter++;
                         return false;
                     }
                     return handler_handshake_initiate(packet);
                 case packet::type_t::HANDSHAKE_RESPONSE:
                     if (packet.size() != constants::HANDSHAKE_FULL_PACKET_SIZE) {
-                        m_debug_counter++;
                         return false;
                     }
                     return handler_handshake_response(packet);
                 case packet::type_t::MESSAGE_ACK:
                     if (packet.size() != constants::MESSAGE_ACK_FULL_PACKET_SIZE) {
-                        m_debug_counter++;
                         return false;
                     }
                     return handler_message_ack(packet);
                 case packet::type_t::SESSION_CLOSE:
                     if (packet.size() != constants::CLOSE_FULL_PACKET_SIZE) {
-                        m_debug_counter++;
                         return false;
                     }
                     return handler_session_close(packet);
             }
 
             // Unknown packet type. Relay
-            m_debug_counter++;
             return false;
         }
 
@@ -788,12 +778,12 @@ namespace bhop::active {
         }
 
         // Reports all pending messages as failed, erases the session state and calls the event sink
-        void on_session_close(sid_t sid, types::close_reason_t close_reason, event_t close_event) {
+        void on_session_close(sid_t sid, types::close_reason_t close_reason, bool is_pending_session) {
             // Save used state locally since the session is going to be erased
             const auto peer_id = m_sessions[sid].peer_id;
             const auto pending = m_sessions[sid].pending_sent_messages;
 
-            // Erase all state about this session and stop any running timers
+            // Stop any running timers and erase all state about this session
             m_node_timer.end_session_timer(sid);
             system_t::secure_memset(utils::get_byte_span(m_sessions[sid]));
 
@@ -806,7 +796,11 @@ namespace bhop::active {
             }
 
             // Inform the user through the sink that the session has been closed
-            m_config.event_sink(m_config.arg, close_event, session_close_t{peer_id, close_reason});
+            if (is_pending_session) {
+                m_config.event_sink(m_config.arg, event_t::SESSION_FAILED_TO_OPEN, types::node_id_t{peer_id});
+            } else {
+                m_config.event_sink(m_config.arg, event_t::SESSION_CLOSED, session_close_t{peer_id, close_reason});
+            }
         }
 
         // Handlers for the different packet types
