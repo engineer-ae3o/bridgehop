@@ -72,8 +72,7 @@ namespace bhop::active {
                 return types::error_t::ERR_OK;
             }
 
-            const auto sid = session_id.value();
-            switch (m_sessions[sid].normal.state) {
+            switch (m_sessions[session_id.value()].normal.state) {
                 case state_t::NONE:
                     // Already handled above. Unreachable
                     std::unreachable();
@@ -238,11 +237,6 @@ namespace bhop::active {
                              constants::DATA_PACKET_METADATA_SIZE + message.size()});
 
             return free_msg_id.value();
-        }
-
-        // Return true if we have a session (in any state) with a peer
-        [[nodiscard]] bool has_session_with(const types::node_id_t& peer) const {
-            return get_peer_session_id(peer) != std::nullopt;
         }
 
         // Return true if packet was processed by us. false if the packet is to be relayed
@@ -642,9 +636,9 @@ namespace bhop::active {
                 .initiator_handshake_counter = body->handshake_counter,
                 .responder_handshake_counter = m_device_identity.handshake_counter,
             };
-            types::hkdf_output_t output;
 
             // Get the HKDF output
+            types::hkdf_output_t output;
             sha256_t::hkdf(shared_secret, hkdf_info, hkdf_salt, output);
 
             // Check if we already have an existing session with this peer
@@ -676,6 +670,10 @@ namespace bhop::active {
                 session.normal.timestamp             = system_t::now_ms();
             }
 
+            // Erase our local secrets after deriving the AES session keys
+            system_t::secure_memset(utils::get_byte_span(output));
+            system_t::secure_memset(utils::get_byte_span(shared_secret));
+
             // Update the rate limit table with this peer
             m_rate_limit.add_node_id(peer);
 
@@ -697,10 +695,8 @@ namespace bhop::active {
                     },
             };
 
-            // Erase our local secrets after deriving the session AES keys and IVs
+            // Erase our X25519 secrets
             system_t::secure_memset(utils::get_byte_span(x25519));
-            system_t::secure_memset(utils::get_byte_span(output));
-            system_t::secure_memset(utils::get_byte_span(shared_secret));
 
             // Increment and save our handshake counter to our config file before transmission
             m_device_identity.handshake_counter++;
@@ -882,7 +878,7 @@ namespace bhop::active {
                 return true;
             }
 
-            // All the contacts matching the prefix fail the checks. Relay packet
+            // All contacts matching the sender prefix fail all checks. Relay packet
             return false;
         }
 
@@ -890,14 +886,138 @@ namespace bhop::active {
             const auto* header = packet::get_header_of(packet);
             const auto* body   = packet::get_handshake_body(packet);
 
-            // TODO
-            (void)header;
-            (void)body;
+            // Get the number of contacts we have saved that match the prefix of the sender
+            const uint32_t num_prefixes = m_file_storage.get_num_contacts_matching_prefix(header->sender_id_prefix);
 
-            // Inform the user through the sink that a session has been opened
-            // m_config.event_sink(m_config.arg, event_t::SESSION_OPENED, peer);
+            // Iterate the contacts matching the prefix
+            for (uint32_t i = 0; i < num_prefixes; i++) {
+                // Get the full node ID for the given prefix
+                const auto contact = m_file_storage.get_full_id_from_prefix(header->sender_id_prefix, i);
+                if (contact == std::nullopt) {
+                    // Should be unreachable
+                    std::unreachable();
+                    continue;
+                }
 
-            return true;
+                // Handshake response packets are only valid to us from a given peer if we
+                // initiated a handshake and are in the pending state. The packet should be
+                // rejected without being processed at all if we are not in the right state.
+                // This also means we must have an existing session beforehand
+                const auto& peer       = contact.value();
+                const auto  session_id = get_peer_session_id(peer.node_id);
+                if (session_id == std::nullopt) {
+                    continue;
+                }
+
+                // Check our state and initiator status
+                session_data_t& session = m_sessions[session_id.value()];
+                if ((session.normal.state != state_t::PENDING) || !session.normal.is_initiator) {
+                    continue;
+                }
+
+                // This handshake response packet arrives in the right state to us.
+                // We are free to proceed to validate the handshake response packet
+
+                // Check that the received handshake is greater than the one we have saved for this peer
+                if (body->handshake_counter <= peer.handshake_counter) {
+                    continue;
+                }
+
+                // Derive the node ID of the peer from their Ed25519 public key
+                // Get the SHA256 of the Ed25519 public key
+                types::sha256_digest_t digest{};
+                sha256_t::hash(body->ed25519_pub_key, {}, digest);
+
+                // The device's node ID is the first couple of bytes of the SHA256 of the Ed25519 public key
+                types::node_id_t derived_peer_node_id;
+                std::memcpy(derived_peer_node_id.data(), digest.data(), derived_peer_node_id.size());
+
+                // Check that the derived node ID of the peer matches what we have stored
+                if (derived_peer_node_id != peer.node_id) {
+                    continue;
+                }
+
+                // Construct the signature data for verification
+                const types::signed_responder_data_t signed_responder_data = {
+                    .frame_byte                  = constants::HANDSHAKE_RESPONSE_PACKET_FRAME_BYTE,
+                    .initiator_id                = m_device_identity.node_id,
+                    .responder_id                = peer.node_id,
+                    .initiator_handshake_counter = session.normal.starting_handshake_counter,
+                    .responder_handshake_counter = body->handshake_counter,
+                    .initiator_x25519_pub_key    = std::get<x25519_keys_t>(session.normal.keys).public_key,
+                    .responder_x25519_pub_key    = body->x25519_pub_key,
+                };
+
+                // Validate the received signature of the peer
+                if (!ed25519_t::verify_signature(
+                        body->ed25519_pub_key, utils::get_byte_span(signed_responder_data), body->ed25519_signature)) {
+                    continue;
+                }
+
+                // Derive our AES keys and IV since we can now get the shared secret
+                // Generate our X25519 key pair and derive the shared secret
+                types::x25519_key_t shared_secret;
+                if (!x25519_t::get_shared_secret(body->x25519_pub_key,
+                                                 std::get<x25519_keys_t>(session.normal.keys).private_key,
+                                                 shared_secret)) {
+                    // Invalid output from the keys
+                    continue;
+                }
+
+                // Derive our session keys and IVs since we now have the shared secret
+                const types::hkdf_info_t hkdf_info = {
+                    .info_string              = constants::BRIDGEHOP_HKDF_INFO_STR_ARRAY,
+                    .initiator_id             = m_device_identity.node_id,
+                    .responder_id             = peer.node_id,
+                    .initiator_x25519_pub_key = std::get<x25519_keys_t>(session.normal.keys).public_key,
+                    .responder_x25519_pub_key = body->x25519_pub_key,
+                };
+                const types::hkdf_salt_t hkdf_salt = {
+                    .initiator_handshake_counter = session.normal.starting_handshake_counter,
+                    .responder_handshake_counter = body->handshake_counter,
+                };
+
+                // Get the HKDF output
+                types::hkdf_output_t output;
+                sha256_t::hkdf(shared_secret, hkdf_info, hkdf_salt, output);
+
+                // Erase the X25519 keys and shared secret before proceeding
+                system_t::secure_memset(utils::get_byte_span(session.normal.keys));
+                system_t::secure_memset(utils::get_byte_span(shared_secret));
+
+                // Save the newly derived AES keys and IV to the tentative session slot
+                // Overwrite any tentative session that may have existed before
+                session.tentative.is_valid    = false;
+                session.tentative.keys        = {};
+                session.normal.state          = state_t::ESTABLISHED;
+                session.normal.is_initiator   = true;
+                session.normal.send_counter   = constants::SEND_COUNTER_STARTING_VALUE;
+                session.normal.sliding_window = 0;
+                session.normal.timestamp      = system_t::now_ms();
+                session.normal.keys           = aes_keys_t{
+                    .send_iv     = output.i2r_iv,
+                    .send_key    = output.i2r_key,
+                    .receive_iv  = output.r2i_iv,
+                    .receive_key = output.r2i_key,
+                };
+                session.normal.highest_send_ctr_seen = 0;
+
+                // Erase our local secrets after deriving the session AES keys and IVs
+                system_t::secure_memset(utils::get_byte_span(output));
+
+                // Save the new handshake counter received for this peer to our contacts file before transmission
+                m_config.filesystem.write(types::file_t::CONTACTS,
+                                          utils::get_byte_span(body->handshake_counter),
+                                          m_file_storage.get_contact_byte_offset(peer.node_id).value() +
+                                              offsetof(contact_slot_t, handshake_counter));
+
+                // TODO: Start the idle session timer
+
+                return true;
+            }
+
+            // All contacts matching the sender prefix fail all checks. Relay packet
+            return false;
         }
 
         [[nodiscard]] bool handler_message_data(std::span<const uint8_t> packet) {

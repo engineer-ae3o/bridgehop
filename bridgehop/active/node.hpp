@@ -34,7 +34,7 @@ namespace bhop::active {
              platform::system      system_t>
     class node_t {
     public:
-        node_t(const config_t<transport_t, filesystem_t, timers_t, mutex_t>& config) : m_config(config) {
+        explicit node_t(const config_t<transport_t, filesystem_t, timers_t, mutex_t>& config) : m_config(config) {
             // The mutex has to be initialized from the creation of the object till its destruction
             m_config.mutex.init();
         }

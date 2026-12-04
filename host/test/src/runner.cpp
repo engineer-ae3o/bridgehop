@@ -204,8 +204,8 @@ namespace test {
     [[nodiscard]] int runner(int argc, char** argv) {
         // Do nothing for now. Just a check to make sure everything compiles fine.
         {
-            active_node_t<stateful_t, stateful_t, stateful_t, stateful_t> node;
-            (void)node.init({});
+            active_node_t<stateful_t, stateful_t, stateful_t, stateful_t> node({});
+            (void)node.init();
             (void)node.is_contact_stored({});
             (void)node.add_contact({});
             (void)node.open({});
@@ -219,8 +219,8 @@ namespace test {
             std::println("Active node size: {}B ({}KB)", sizeof(node), bhop::utils::ceil_div(sizeof(node), 1024U));
         }
         {
-            passive_node_t<stateful_t, stateful_t, stateful_t> node;
-            (void)node.init({});
+            passive_node_t<stateful_t, stateful_t, stateful_t> node({});
+            (void)node.init();
             (void)node.get_debug_counter();
             (void)node.deinit();
             std::println("Passive node size: {}B ({}KB)", sizeof(node), bhop::utils::ceil_div(sizeof(node), 1024U));
