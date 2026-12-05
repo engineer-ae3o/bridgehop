@@ -5,6 +5,7 @@
 #include "utils/packet.hpp"
 #include "utils/config.hpp"
 #include "utils/mutex.hpp"
+#include "utils/types.hpp"
 
 #include <new>
 #include <span>
@@ -18,13 +19,13 @@
 
 namespace bhop {
 
-    template<platform::mutex mutex_t, platform::timer timer_t, platform::transport transport_t, bool is_active_node>
+    template<platform::mutex mutex_t, platform::timer timers_t, platform::transport transport_t, bool is_active_node>
     class node_timer_t {
     public:
-        using timer_handle_t  = typename timer_t::timer_handle_t;
+        using timer_handle_t  = typename timers_t::timer_handle_t;
         using callback_type_t = void (*)(void*, timer_handle_t);
 
-        node_timer_t(mutex_t& mutex, timer_t& timer, transport_t& transport)
+        node_timer_t(mutex_t& mutex, timers_t& timer, transport_t& transport)
             : m_mutex(mutex), m_timer(timer), m_transport(transport) {
         }
 
@@ -83,18 +84,20 @@ namespace bhop {
         }
 
         // Ends any previously pending timers for the session before registering the new requested one
-        void start_session_timer(std::size_t session_id, callback_type_t callback, void* ctx, uint32_t timeout_ms)
+        [[nodiscard]] timer_handle_t
+        start_session_timer(types::sid_t sid, callback_type_t callback, void* ctx, uint32_t timeout_ms)
             requires(is_active_node)
         {
-            end_session_timer(session_id);
-            m_session_timers.at(session_id) = m_timer.create_start_timer(callback, ctx, timeout_ms);
+            end_session_timer(sid);
+            m_session_timers[sid] = m_timer.create_start_timer(callback, ctx, timeout_ms);
+            return m_session_timers[sid].value();
         }
 
         // Ends any previously pending timers for the session
-        void end_session_timer(std::size_t session_id)
+        void end_session_timer(types::sid_t sid)
             requires(is_active_node)
         {
-            auto& session_timer = m_session_timers.at(session_id);
+            auto& session_timer = m_session_timers[sid];
             if (session_timer.has_value()) {
                 m_timer.delete_timer(session_timer.value());
                 session_timer = std::nullopt;
@@ -105,7 +108,7 @@ namespace bhop {
         // The original timer and transport layer objects owned by a node.
         // Their lifetimes are managed by the calling node object.
         mutex_t&     m_mutex;
-        timer_t&     m_timer;
+        timers_t&    m_timer;
         transport_t& m_transport;
 
         // The number of available timer callbacks that can be active at any point in time.

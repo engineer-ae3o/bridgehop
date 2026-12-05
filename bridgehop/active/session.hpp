@@ -103,7 +103,7 @@ namespace bhop::active {
                 return types::error_t::ERR_SESSION_NOT_EXIST_WITH_PEER;
             }
 
-            const sid_t sid = session_id.value();
+            const types::sid_t sid = session_id.value();
             switch (m_sessions[sid].normal.state) {
                 case state_t::NONE:
                     // Already handled above. Unreachable
@@ -136,8 +136,8 @@ namespace bhop::active {
 
         // Send a message to a peer. Opens a session if none exists with the peer
         // Returns the ID of the sent message while it pends for a message ack
-        [[nodiscard]] std::expected<msg_id_t, types::error_t> send(const types::node_id_t&  peer,
-                                                                   std::span<const uint8_t> message) {
+        [[nodiscard]] std::expected<types::msg_id_t, types::error_t> send(const types::node_id_t&  peer,
+                                                                          std::span<const uint8_t> message) {
             if (message.empty() || message.size() > config::MAX_MESSAGE_SIZE_BYTES) {
                 return std::unexpected(types::error_t::ERR_INVALID_SIZE);
             }
@@ -168,8 +168,8 @@ namespace bhop::active {
             }
 
             // Find any free slot for storing this message's auth tag
-            std::optional<msg_id_t> free_msg_id = std::nullopt;
-            for (msg_id_t i = 0; i < config::MAX_MESSAGES_SEND_ALLOWED; i++) {
+            std::optional<types::msg_id_t> free_msg_id = std::nullopt;
+            for (types::msg_id_t i = 0; i < config::MAX_MESSAGES_SEND_ALLOWED; i++) {
                 if (!session.pending_sent_messages[i].is_slot_used) {
                     session.pending_sent_messages[i].is_slot_used = true;
                     free_msg_id                                   = i;
@@ -315,7 +315,8 @@ namespace bhop::active {
         }
 
     private:
-        using tick_type_t = typename system_t::tick_type_t;
+        using timer_handle_t = typename timers_t::timer_handle_t;
+        using tick_type_t    = typename system_t::tick_type_t;
 
         // References to data owned by the active node class and needed by us
         config_file_t&                m_device_identity;
@@ -397,6 +398,9 @@ namespace bhop::active {
             // ID of the node we have this session with
             types::node_id_t peer_id{};
 
+            // The timer used by this session
+            std::optional<timer_handle_t> timer{};
+
             // Table of pending sent messages (waiting for an ACK), its auth tag
             // and which slots have been used. Indexed using the message ID
             std::array<pending_message_t, config::MAX_MESSAGES_SEND_ALLOWED> pending_sent_messages{};
@@ -411,8 +415,8 @@ namespace bhop::active {
 
         // Returns the session ID to a session with the given peer.
         // Returns std::nullopt if no session with the peer
-        [[nodiscard]] std::optional<sid_t> get_peer_session_id(const types::node_id_t& peer) const {
-            for (sid_t sid = 0; sid < config::MAX_ACTIVE_SESSIONS; sid++) {
+        [[nodiscard]] std::optional<types::sid_t> get_peer_session_id(const types::node_id_t& peer) const {
+            for (types::sid_t sid = 0; sid < config::MAX_ACTIVE_SESSIONS; sid++) {
                 if ((m_sessions[sid].normal.state != state_t::NONE) && (peer == m_sessions[sid].peer_id)) {
                     return sid;
                 }
@@ -422,11 +426,11 @@ namespace bhop::active {
 
         // Searches for any available session slot. If none, evicts
         // the session with the oldest event and get its session ID
-        [[nodiscard]] sid_t get_new_session_id() {
-            sid_t      oldest_sid = 0;
-            const auto now_ms     = system_t::now_ms();
+        [[nodiscard]] types::sid_t get_new_session_id() {
+            types::sid_t oldest_sid = 0;
+            const auto   now_ms     = system_t::now_ms();
             // Scan for the first free session slot and get its ID
-            for (sid_t sid = 0; sid < config::MAX_ACTIVE_SESSIONS; sid++) {
+            for (types::sid_t sid = 0; sid < config::MAX_ACTIVE_SESSIONS; sid++) {
                 if (m_sessions[sid].normal.state == state_t::NONE) {
                     return sid;
                 }
@@ -514,8 +518,8 @@ namespace bhop::active {
         // Builds and transmits a handshake initiation packet
         void send_handshake_initiation_packet(const types::node_id_t& peer) {
             // Get a new session ID to use for this peer
-            const sid_t     sid     = get_new_session_id();
-            session_data_t& session = m_sessions[sid];
+            const types::sid_t sid     = get_new_session_id();
+            session_data_t&    session = m_sessions[sid];
 
             // Save the peer and set our status
             session.peer_id             = peer;
@@ -592,10 +596,10 @@ namespace bhop::active {
         }
 
         // Builds and transmits a handshake response packet
-        [[nodiscard]] bool send_handshake_response_packet(std::span<const uint8_t> packet,
-                                                          const types::node_id_t&  peer,
-                                                          std::optional<sid_t>     sid,
-                                                          bool                     replace_old_session = false) {
+        [[nodiscard]] bool send_handshake_response_packet(std::span<const uint8_t>    packet,
+                                                          const types::node_id_t&     peer,
+                                                          std::optional<types::sid_t> sid,
+                                                          bool                        replace_old_session = false) {
             const auto* body = packet::get_handshake_body(packet);
 
             // Generate our X25519 key pair and derive the shared secret
@@ -728,7 +732,7 @@ namespace bhop::active {
         }
 
         // Builds and transmits a close packet
-        void send_close_packet(sid_t sid, types::close_reason_t reason) {
+        void send_close_packet(types::sid_t sid, types::close_reason_t reason) {
             session_data_t& session = m_sessions[sid];
 
             // Build the AAD for this transmission
@@ -782,7 +786,7 @@ namespace bhop::active {
         }
 
         // Reports all pending messages as failed, erases the session state and calls the event sink
-        void on_session_close(sid_t sid, types::close_reason_t close_reason, bool is_pending_session) {
+        void on_session_close(types::sid_t sid, types::close_reason_t close_reason, bool is_pending_session) {
             // Save used state locally since the session is going to be erased
             const auto peer_id = m_sessions[sid].peer_id;
             const auto pending = m_sessions[sid].pending_sent_messages;
@@ -792,7 +796,7 @@ namespace bhop::active {
             system_t::secure_memset(utils::get_byte_span(m_sessions[sid]));
 
             // Report all messages waiting for confirmation as failed
-            for (msg_id_t i = 0; i < config::MAX_MESSAGES_SEND_ALLOWED; i++) {
+            for (types::msg_id_t i = 0; i < config::MAX_MESSAGES_SEND_ALLOWED; i++) {
                 if (pending[i].is_slot_used) {
                     // Inform the user through the sink that this pending message has failed to be confirmed
                     m_config.event_sink(m_config.arg, event_t::MESSAGE_SEND_FAILED, msg_send_event_t{peer_id, i});
@@ -1064,6 +1068,42 @@ namespace bhop::active {
             // m_config.event_sink(m_config.arg, event_t::SESSION_CLOSED, session_close_t{peer, reason});
 
             return true;
+        }
+
+        // Timer scheduler
+        void reschedule(types::sid_t session_id) {
+            // Stop any currently running session timer (no-ops if no active timer)
+            m_node_timer.end_session_timer(session_id);
+
+            // TODO: Recalculate the new timer deadline
+            const uint32_t new_deadline = 0;
+
+            // Restart the timer with the newly calculated deadline
+            m_sessions[session_id].timer = m_node_timer.start_session_timer(
+                session_id,
+                [](void* arg, timer_handle_t timer_handle) {
+                    // Get the sessions object and take the mutex
+                    auto*                sessions = static_cast<session_t*>(arg);
+                    utils::scoped_lock_t lock(sessions->m_config.mutex);
+
+                    // Determine the session ID corresponding to this timer
+                    for (types::sid_t sid = 0; sid < config::MAX_ACTIVE_SESSIONS; sid++) {
+                        const auto& timer = sessions->m_sessions[sid].timer;
+                        if (timer.has_value() && (timer.value() == timer_handle)) {
+                            // Handle the timer expiry event and reschedule the timer
+                            sessions->on_timer_expiry(sid);
+                            sessions->reschedule(sid);
+                            return;
+                        }
+                    }
+                },
+                this,
+                new_deadline);
+        }
+
+        void on_timer_expiry(types::sid_t sid) {
+            // TODO: Figure out which session event fired and handle it
+            (void)sid;
         }
     };
 

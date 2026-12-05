@@ -137,8 +137,8 @@ namespace bhop::active {
 
         // Send a message to a peer. Attempts to open a session if none exists with the peer
         // Returns the ID of the sent message while it waits for a confirmation from the peer
-        [[nodiscard]] std::expected<msg_id_t, types::error_t> send(const types::node_id_t&  peer,
-                                                                   std::span<const uint8_t> msg) {
+        [[nodiscard]] std::expected<types::msg_id_t, types::error_t> send(const types::node_id_t&  peer,
+                                                                          std::span<const uint8_t> msg) {
             utils::scoped_lock_t lock(m_config.mutex);
 
             if (!m_is_initialized) [[unlikely]] {

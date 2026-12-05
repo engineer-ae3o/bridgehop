@@ -26,14 +26,8 @@ namespace bhop::active {
                              // before the timeout. In other words, the message failed to send.
     };
 
-    // Session ID
-    using sid_t = std::size_t;
-
-    // Message ID
-    using msg_id_t = std::size_t;
-
     // We sent a message to a peer, and it either failed or succeeded
-    using msg_send_event_t = std::pair<types::node_id_t, msg_id_t>;
+    using msg_send_event_t = std::pair<types::node_id_t, types::msg_id_t>;
 
     // A span to a received message and the ID of the sender
     using msg_recv_data_t = std::pair<types::node_id_t, std::span<const uint8_t>>;

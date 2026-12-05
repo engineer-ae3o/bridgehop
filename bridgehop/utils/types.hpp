@@ -76,6 +76,12 @@ namespace bhop::types {
         CONTACTS, // Stores all registered contacts and their handshake counter
     };
 
+    // Session ID
+    using sid_t = std::size_t;
+
+    // Message ID
+    using msg_id_t = std::size_t;
+
     // Useful aliases
     using node_id_t        = std::array<uint8_t, constants::NODE_ID_LEN_BYTES>;
     using packet_id_t      = std::array<uint8_t, constants::PACKET_ID_LEN_BYTES>;
