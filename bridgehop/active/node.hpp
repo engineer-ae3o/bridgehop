@@ -64,6 +64,7 @@ namespace bhop::active {
             m_config.transport.init(on_packet_reception, this);
             m_config.timer.init();
             m_config.filesystem.init();
+            m_file_storage.init(m_config.is_first_boot);
 
             if (m_config.is_first_boot) [[unlikely]] {
                 // Perform one time setup on first boot
@@ -106,7 +107,7 @@ namespace bhop::active {
             if (peer == m_device_identity.node_id) [[unlikely]] {
                 return types::error_t::ERR_INVALID_ARG;
             }
-            if (!m_storage.is_contact_stored(peer)) [[unlikely]] {
+            if (!m_file_storage.is_contact_stored(peer)) [[unlikely]] {
                 return types::error_t::ERR_CONTACT_NOT_EXIST;
             }
 
@@ -128,7 +129,7 @@ namespace bhop::active {
             if (peer == m_device_identity.node_id) [[unlikely]] {
                 return types::error_t::ERR_INVALID_ARG;
             }
-            if (!m_storage.is_contact_stored(peer)) [[unlikely]] {
+            if (!m_file_storage.is_contact_stored(peer)) [[unlikely]] {
                 return types::error_t::ERR_CONTACT_NOT_EXIST;
             }
 
@@ -147,7 +148,7 @@ namespace bhop::active {
             if (peer == m_device_identity.node_id) [[unlikely]] {
                 return std::unexpected(types::error_t::ERR_INVALID_ARG);
             }
-            if (!m_storage.is_contact_stored(peer)) [[unlikely]] {
+            if (!m_file_storage.is_contact_stored(peer)) [[unlikely]] {
                 return std::unexpected(types::error_t::ERR_CONTACT_NOT_EXIST);
             }
 
@@ -168,7 +169,7 @@ namespace bhop::active {
                 return types::error_t::ERR_INVALID_ARG;
             }
 
-            return m_storage.add_contact(node_id);
+            return m_file_storage.add_contact(node_id);
         }
 
         // Remove a contact with its ID
@@ -184,7 +185,7 @@ namespace bhop::active {
             // Close any session we may have with this contact before deletion
             (void)m_sessions.close(node_id);
 
-            return m_storage.delete_contact(node_id);
+            return m_file_storage.delete_contact(node_id);
         }
 
         [[nodiscard]] bool is_contact_stored(const types::node_id_t& node_id) {
@@ -197,7 +198,7 @@ namespace bhop::active {
                 return false;
             }
 
-            return m_storage.is_contact_stored(node_id);
+            return m_file_storage.is_contact_stored(node_id);
         }
 
         // Gets the number of stored contacts. Don't need to say anything else
@@ -206,7 +207,7 @@ namespace bhop::active {
             if (!m_is_initialized) [[unlikely]] {
                 return std::nullopt;
             }
-            return m_storage.get_num_contacts();
+            return m_file_storage.get_num_contacts();
         }
 
         // Gets our node ID. Self explantory
@@ -244,7 +245,7 @@ namespace bhop::active {
         config_file_t m_device_identity{};
 
         // Abstracts file operations
-        file_storage_t<filesystem_t> m_storage{m_config.filesystem};
+        file_storage_t<filesystem_t> m_file_storage{m_config.filesystem};
 
         // Handles all timers and callback registration
         node_timer_t<mutex_t, timers_t, transport_t, true> m_node_timer{
@@ -262,12 +263,13 @@ namespace bhop::active {
                   sha256_t,
                   system_t>
             m_sessions{
-                m_device_identity, m_storage, m_packet_id_salt, m_cache, m_node_timer, m_config, m_debug_counter};
+                m_device_identity, m_file_storage, m_packet_id_salt, m_cache, m_node_timer, m_config, m_debug_counter};
 
         void cleanup() {
             m_sessions.close_all();
             m_cache.erase();
             m_node_timer.cancel_all();
+            m_file_storage.deinit();
             system_t::secure_memset(utils::get_byte_span(m_device_identity));
             system_t::secure_memset(utils::get_byte_span(m_packet_id_salt));
             m_config.timer.deinit();
@@ -296,14 +298,6 @@ namespace bhop::active {
 
             // We now have our complete device identity. Write back to the config file
             m_config.filesystem.write(types::file_t::CONFIG, utils::get_byte_span(m_device_identity), 0);
-
-            // Zero out the contacts file
-            for (uint32_t i = 0; i < config::MAX_CONTACTS; i++) {
-                // Construct the new contact and write back to the file with the index as the file offset
-                const contact_slot_t contact = {};
-                m_config.filesystem.write(
-                    types::file_t::CONTACTS, utils::get_byte_span(contact), i * sizeof(contact_slot_t));
-            }
         }
 
         types::error_t load_then_check_credentials() {

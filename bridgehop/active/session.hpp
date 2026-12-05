@@ -236,7 +236,8 @@ namespace bhop::active {
             transmit_packet({reinterpret_cast<const uint8_t*>(&message_packet),
                              constants::DATA_PACKET_METADATA_SIZE + message.size()});
 
-            // TODO: Start the message ack timer
+            // Reschedule the timer since a timestamp (message time of send) was updated
+            reschedule(session_id.value());
 
             return free_msg_id.value();
         }
@@ -592,7 +593,8 @@ namespace bhop::active {
             // Transmit the handshake packet
             transmit_packet(utils::get_byte_span(handshake_packet));
 
-            // TODO: Start the handshake response packet timer
+            // Reschedule the timer since a timestamp (message time of send) was updated
+            reschedule(sid);
         }
 
         // Builds and transmits a handshake response packet

@@ -20,15 +20,29 @@ namespace bhop::active {
         explicit file_storage_t(filesystem_t& filesystem) : m_filesystem(filesystem) {
         }
 
+        // Load the contacts file into ram
+        void init(bool is_first_boot) {
+            if (is_first_boot) [[unlikely]] {
+                // Zero out the contacts file
+                m_filesystem.write(types::file_t::CONTACTS, utils::get_byte_span(m_contacts_file), 0);
+            } else [[likely]] {
+                // Load the contacts file
+                m_filesystem.read(types::file_t::CONTACTS, utils::get_byte_span(m_contacts_file), 0);
+            }
+        }
+
+        // Zero out our ram copy
+        void deinit() {
+            m_contacts_file = {};
+        }
+
         // Add a contact with its ID
         types::error_t add_contact(const types::node_id_t& node_id) {
             if (is_contact_stored(node_id)) [[unlikely]] {
                 return types::error_t::ERR_CONTACT_ALREADY_EXISTS;
             }
             for (uint32_t i = 0; i < config::MAX_CONTACTS; i++) {
-                contact_slot_t slot;
-                m_filesystem.read(types::file_t::CONTACTS, utils::get_byte_span(slot), i * sizeof(contact_slot_t));
-                if (!slot.used) {
+                if (!m_contacts_file[i].used) {
                     // Construct the new contact and write back to the file with the index as the file offset
                     const contact_slot_t contact = {.used = true, .node_id = node_id, .handshake_counter = 0};
                     m_filesystem.write(
@@ -42,11 +56,10 @@ namespace bhop::active {
         // Remove a contact with its ID
         types::error_t delete_contact(const types::node_id_t& node_id) {
             for (uint32_t i = 0; i < config::MAX_CONTACTS; i++) {
-                contact_slot_t slot;
-                m_filesystem.read(types::file_t::CONTACTS, utils::get_byte_span(slot), i * sizeof(contact_slot_t));
-                if (slot.used && slot.node_id == node_id) {
-                    slot.used = false;
-                    m_filesystem.write(types::file_t::CONTACTS, utils::get_byte_span(slot), i * sizeof(contact_slot_t));
+                if (m_contacts_file[i].used && m_contacts_file[i].node_id == node_id) {
+                    m_contacts_file[i].used = false;
+                    m_filesystem.write(
+                        types::file_t::CONTACTS, utils::get_byte_span(m_contacts_file[i]), i * sizeof(contact_slot_t));
                     return types::error_t::ERR_OK;
                 }
             }
@@ -54,11 +67,9 @@ namespace bhop::active {
         }
 
         // Checks if a contact is stored. Self explanatory
-        [[nodiscard]] bool is_contact_stored(const types::node_id_t& node_id) {
+        [[nodiscard]] bool is_contact_stored(const types::node_id_t& node_id) const {
             for (uint32_t i = 0; i < config::MAX_CONTACTS; i++) {
-                contact_slot_t slot;
-                m_filesystem.read(types::file_t::CONTACTS, utils::get_byte_span(slot), i * sizeof(contact_slot_t));
-                if (slot.used && slot.node_id == node_id) {
+                if (m_contacts_file[i].used && m_contacts_file[i].node_id == node_id) {
                     return true;
                 }
             }
@@ -66,12 +77,10 @@ namespace bhop::active {
         }
 
         // Gets the number of contacts stored. Also self explanatory
-        [[nodiscard]] uint32_t get_num_contacts() {
+        [[nodiscard]] uint32_t get_num_contacts() const {
             uint32_t num_contacts = 0;
             for (uint32_t i = 0; i < config::MAX_CONTACTS; i++) {
-                contact_slot_t slot;
-                m_filesystem.read(types::file_t::CONTACTS, utils::get_byte_span(slot), i * sizeof(contact_slot_t));
-                if (slot.used) {
+                if (m_contacts_file[i].used) {
                     num_contacts++;
                 }
             }
@@ -79,11 +88,9 @@ namespace bhop::active {
         }
 
         // Returns the byte offset of the given contatct's slot in the contacts file
-        [[nodiscard]] std::optional<uint32_t> get_contact_byte_offset(const types::node_id_t& node_id) {
+        [[nodiscard]] std::optional<uint32_t> get_contact_byte_offset(const types::node_id_t& node_id) const {
             for (uint32_t i = 0; i < config::MAX_CONTACTS; i++) {
-                contact_slot_t slot;
-                m_filesystem.read(types::file_t::CONTACTS, utils::get_byte_span(slot), i * sizeof(contact_slot_t));
-                if (slot.used && slot.node_id == node_id) {
+                if (m_contacts_file[i].used && m_contacts_file[i].node_id == node_id) {
                     return i * sizeof(contact_slot_t);
                 }
             }
@@ -99,12 +106,10 @@ namespace bhop::active {
 
         // These two are to be used together
         // This function returns the number of full IDs that start with this prefix
-        [[nodiscard]] uint32_t get_num_contacts_matching_prefix(const types::node_id_prefix_t& prefix) {
+        [[nodiscard]] uint32_t get_num_contacts_matching_prefix(const types::node_id_prefix_t& prefix) const {
             uint32_t num_contacts_matching_prefix = 0;
             for (uint32_t i = 0; i < config::MAX_CONTACTS; i++) {
-                contact_slot_t slot;
-                m_filesystem.read(types::file_t::CONTACTS, utils::get_byte_span(slot), i * sizeof(contact_slot_t));
-                if (slot.used && get_prefix(slot.node_id) == prefix) {
+                if (m_contacts_file[i].used && get_prefix(m_contacts_file[i].node_id) == prefix) {
                     num_contacts_matching_prefix++;
                 }
             }
@@ -114,14 +119,12 @@ namespace bhop::active {
         // This function returns the full node ID from a given prefix using the
         // indices gotten from calling get_num_contacts_matching_prefix(...)
         [[nodiscard]] std::optional<contact_slot_t> get_full_id_from_prefix(const types::node_id_prefix_t& prefix,
-                                                                            uint32_t                       idx) {
+                                                                            uint32_t                       idx) const {
             uint32_t contact_idx = 0;
             for (uint32_t i = 0; i < config::MAX_CONTACTS; i++) {
-                contact_slot_t slot;
-                m_filesystem.read(types::file_t::CONTACTS, utils::get_byte_span(slot), i * sizeof(contact_slot_t));
-                if (slot.used && get_prefix(slot.node_id) == prefix) {
+                if (m_contacts_file[i].used && get_prefix(m_contacts_file[i].node_id) == prefix) {
                     if (contact_idx == idx) {
-                        return slot;
+                        return m_contacts_file[i];
                     }
                     contact_idx++;
                 }
@@ -131,6 +134,8 @@ namespace bhop::active {
 
     private:
         filesystem_t& m_filesystem;
+
+        std::array<contact_slot_t, config::MAX_CONTACTS> m_contacts_file{};
     };
 
 } // namespace bhop::active
