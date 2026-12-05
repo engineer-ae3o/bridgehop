@@ -4,6 +4,7 @@
 #include "utils/platform.hpp"
 #include "utils/packet.hpp"
 #include "utils/config.hpp"
+#include "utils/mutex.hpp"
 
 #include <new>
 #include <span>
@@ -42,23 +43,17 @@ namespace bhop {
         // Transmits a packet after a timeout.
         // Returns true if a timer could be created for the packet. False otherwise
         [[nodiscard]] bool relay_pending_packet(std::span<const uint8_t> packet, uint32_t timeout_ms) {
-            if (packet.size() > config::TRANSPORT_MTU_BYTES) {
+            if (packet.size() < constants::MINIMUM_PACKET_SIZE || packet.size() > config::TRANSPORT_MTU_BYTES)
+                [[unlikely]] {
                 return false;
             }
 
             for (auto& slot : m_pending_packets) {
                 if (slot.timer == std::nullopt) {
-                    // Copy the packet into our local storage, get a pointer to its header and decrement the hop count
+                    // Copy the packet into our local storage
                     std::memcpy(slot.packet.data(), packet.data(), packet.size());
-
-                    // Derive the packet's ID and decrement the hop count
-                    // For whatever reason, GCC treats calls to packet::get_header_of(...) as ambiguous
-#if defined(__cpp_lib_start_lifetime_as)
-                    std::start_lifetime_as<packet::header_t>(slot.packet.data())->hop_count--;
-#else
-                    std::launder(reinterpret_cast<packet::header_t*>(slot.packet.data()))->hop_count--;
-#endif
-
+                    // Decrement the packet's hop count
+                    slot.packet[0]--;
                     // Get the packet's size and start the relay timer
                     slot.packet_size = packet.size();
                     slot.timer       = m_timer.create_start_timer(packet_relay_callback, this, timeout_ms);
@@ -142,17 +137,15 @@ namespace bhop {
         std::array<pending_packet_data_t, config::MAX_PENDING_PACKETS_TO_RELAY> m_pending_packets{};
 
         static void packet_relay_callback(void* arg, timer_handle_t timer_handle) {
-            auto* node_timer = static_cast<node_timer_t*>(arg);
-            node_timer->m_mutex.take();
+            auto*                node_timer = static_cast<node_timer_t*>(arg);
+            utils::scoped_lock_t lock(node_timer->m_mutex);
             for (auto& slot : node_timer->m_pending_packets) {
                 if (slot.timer.has_value() && (slot.timer.value() == timer_handle)) {
                     slot.timer = std::nullopt;
                     node_timer->m_transport.transmit({slot.packet.data(), slot.packet_size});
-                    node_timer->m_mutex.give();
                     return;
                 }
             }
-            node_timer->m_mutex.give();
         }
     };
 
