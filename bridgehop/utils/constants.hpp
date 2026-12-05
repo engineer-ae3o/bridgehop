@@ -92,8 +92,9 @@ namespace bhop::constants {
     constexpr inline uint32_t MINIMUM_PACKET_SIZE               = 2;
 
     // Size of the sliding window used in open sessions and starting value of the send counter in sessions
-    constexpr inline uint32_t SLIDING_WINDOW_SIZE_BITS    = 64;
-    constexpr inline uint32_t SEND_COUNTER_STARTING_VALUE = 1;
+    constexpr inline uint32_t SEND_COUNTER_STARTING_VALUE   = 1;
+    constexpr inline uint64_t SLIDING_WINDOW_STARTING_VALUE = 1;
+    constexpr inline uint32_t SLIDING_WINDOW_SIZE_BITS      = 64;
 
 
 } // namespace bhop::constants

@@ -236,9 +236,21 @@ namespace bhop::active {
             transmit_packet({reinterpret_cast<const uint8_t*>(&message_packet),
                              constants::DATA_PACKET_METADATA_SIZE + message.size()});
 
+            // TODO: Start the message ack timer
+
             return free_msg_id.value();
         }
 
+        // Closes all open session, regardless of their state with us
+        void close_all() {
+            for (const auto& session : m_sessions) {
+                if (session.normal.state != state_t::NONE) {
+                    (void)close(session.peer_id);
+                }
+            }
+        }
+
+        // To be called from the packet reception callback
         // Return true if packet was processed by us. false if the packet is to be relayed
         [[nodiscard]] bool is_packet_for_us(std::span<const uint8_t> packet) {
             const auto* header = packet::get_header_of(packet);
@@ -302,15 +314,6 @@ namespace bhop::active {
             return false;
         }
 
-        // Closes all open session, regardless of their state with us
-        void close_all() {
-            for (const auto& session : m_sessions) {
-                if (session.normal.state != state_t::NONE) {
-                    (void)close(session.peer_id);
-                }
-            }
-        }
-
     private:
         using tick_type_t = typename system_t::tick_type_t;
 
@@ -327,6 +330,13 @@ namespace bhop::active {
 
         // Initiator handshake packets rate limit
         rate_limit_t<system_t, config::MAX_PEERS_TO_RATE_LIMIT> m_rate_limit{};
+
+        // The states a session can be in with a peer
+        enum class state_t : uint8_t {
+            NONE = 0,
+            PENDING,
+            ESTABLISHED,
+        };
 
         // The X25519 key pair used in a handshake
         struct x25519_keys_t {
@@ -345,29 +355,23 @@ namespace bhop::active {
         // The session state determines which is active
         using session_keys_t = std::variant<x25519_keys_t, aes_keys_t>;
 
-        // The states a session can be in with a peer
-        enum class state_t : uint8_t {
-            NONE = 0,
-            PENDING,
-            ESTABLISHED,
-        };
-
         // Regular session data
         struct normal_session_t {
             // State of this session
             state_t state{};
-            // Whether we initiated the handshake for this session
+            // Whether we initiated the session
             bool is_initiator{};
-            // Session keys
+            // Session keys (AES or X25519)
             session_keys_t keys{};
-            // Send counter
+            // Our 32 bit send counter
             uint32_t send_counter{};
-            // 64 bit receive sliding window and highest send counter value received
-            uint32_t highest_send_ctr_seen{};
-            uint64_t sliding_window{};
+            // Highest send counter value received from a peer
+            uint32_t peer_send_counter{};
             // Time of last valid activity
             tick_type_t timestamp{};
-            // Initiating handshake counter used in the signing process
+            // Our 64 bit sliding window
+            uint64_t sliding_window{};
+            // Value of our handshake counter when and if we initiated a session
             uint64_t starting_handshake_counter{};
         };
 
@@ -441,6 +445,19 @@ namespace bhop::active {
             m_config.transport.transmit(packet);
         }
 
+        // Derive the node ID of a peer from their Ed25519 public key
+        [[nodiscard]] static types::node_id_t get_node_id(const types::ed25519_key_t& ed25519_pub_key) {
+            // Get the SHA256 of the Ed25519 public key
+            types::sha256_digest_t digest{};
+            sha256_t::hash(ed25519_pub_key, {}, digest);
+
+            // The device's node ID is the first couple of bytes of the SHA256 of the Ed25519 public key
+            types::node_id_t derived_peer_node_id;
+            std::memcpy(derived_peer_node_id.data(), digest.data(), derived_peer_node_id.size());
+
+            return derived_peer_node_id;
+        }
+
         // Xor the send counter into the session IV for that direction
         [[nodiscard]] static types::aes_nonce_t build_nonce(types::aes_nonce_t session_iv, uint32_t send_counter) {
             session_iv[8] ^= static_cast<uint8_t>(send_counter);
@@ -469,17 +486,8 @@ namespace bhop::active {
                 return false;
             }
 
-            // Derive the node ID of the peer from their Ed25519 public key
-            // Get the SHA256 of the Ed25519 public key
-            types::sha256_digest_t digest{};
-            sha256_t::hash(body->ed25519_pub_key, {}, digest);
-
-            // The device's node ID is the first couple of bytes of the SHA256 of the Ed25519 public key
-            types::node_id_t derived_peer_node_id;
-            std::memcpy(derived_peer_node_id.data(), digest.data(), derived_peer_node_id.size());
-
             // Check that the derived node ID of the peer matches what we have stored
-            if (derived_peer_node_id != peer.node_id) {
+            if (get_node_id(body->ed25519_pub_key) != peer.node_id) {
                 m_debug_counter++;
                 return false;
             }
@@ -651,7 +659,7 @@ namespace bhop::active {
 
             // Save the newly derived AES keys and IV to the tentative session slot
             // Overwrite any tentative session that may have existed before
-            session_data_t& session    = m_sessions[sid.value()];
+            auto& session              = m_sessions[sid.value()];
             session.peer_id            = peer;
             session.tentative.is_valid = true;
             session.tentative.keys     = aes_keys_t{
@@ -661,13 +669,13 @@ namespace bhop::active {
                 .receive_key = output.i2r_key,
             };
             if (is_new_session || replace_old_session) {
-                session.normal.state                 = state_t::PENDING;
-                session.normal.is_initiator          = false;
-                session.normal.keys                  = {};
-                session.normal.send_counter          = constants::SEND_COUNTER_STARTING_VALUE;
-                session.normal.highest_send_ctr_seen = 0;
-                session.normal.sliding_window        = 0;
-                session.normal.timestamp             = system_t::now_ms();
+                session.normal.state             = state_t::PENDING;
+                session.normal.is_initiator      = false;
+                session.normal.keys              = {};
+                session.normal.send_counter      = constants::SEND_COUNTER_STARTING_VALUE;
+                session.normal.sliding_window    = constants::SLIDING_WINDOW_STARTING_VALUE;
+                session.normal.peer_send_counter = 0;
+                session.normal.timestamp         = system_t::now_ms();
             }
 
             // Erase our local secrets after deriving the AES session keys
@@ -910,7 +918,7 @@ namespace bhop::active {
                 }
 
                 // Check our state and initiator status
-                session_data_t& session = m_sessions[session_id.value()];
+                auto& session = m_sessions[session_id.value()];
                 if ((session.normal.state != state_t::PENDING) || !session.normal.is_initiator) {
                     continue;
                 }
@@ -923,17 +931,8 @@ namespace bhop::active {
                     continue;
                 }
 
-                // Derive the node ID of the peer from their Ed25519 public key
-                // Get the SHA256 of the Ed25519 public key
-                types::sha256_digest_t digest{};
-                sha256_t::hash(body->ed25519_pub_key, {}, digest);
-
-                // The device's node ID is the first couple of bytes of the SHA256 of the Ed25519 public key
-                types::node_id_t derived_peer_node_id;
-                std::memcpy(derived_peer_node_id.data(), digest.data(), derived_peer_node_id.size());
-
                 // Check that the derived node ID of the peer matches what we have stored
-                if (derived_peer_node_id != peer.node_id) {
+                if (get_node_id(body->ed25519_pub_key) != peer.node_id) {
                     continue;
                 }
 
@@ -992,7 +991,7 @@ namespace bhop::active {
                 session.normal.state          = state_t::ESTABLISHED;
                 session.normal.is_initiator   = true;
                 session.normal.send_counter   = constants::SEND_COUNTER_STARTING_VALUE;
-                session.normal.sliding_window = 0;
+                session.normal.sliding_window = constants::SLIDING_WINDOW_STARTING_VALUE;
                 session.normal.timestamp      = system_t::now_ms();
                 session.normal.keys           = aes_keys_t{
                     .send_iv     = output.i2r_iv,
@@ -1000,7 +999,7 @@ namespace bhop::active {
                     .receive_iv  = output.r2i_iv,
                     .receive_key = output.r2i_key,
                 };
-                session.normal.highest_send_ctr_seen = 0;
+                session.normal.peer_send_counter = 0;
 
                 // Erase our local secrets after deriving the session AES keys and IVs
                 system_t::secure_memset(utils::get_byte_span(output));
@@ -1012,6 +1011,9 @@ namespace bhop::active {
                                               offsetof(contact_slot_t, handshake_counter));
 
                 // TODO: Start the idle session timer
+
+                // Inform the user through the sink that a session has been established with a peer
+                m_config.event_sink(m_config.arg, event_t::SESSION_OPENED, types::node_id_t{peer.node_id});
 
                 return true;
             }

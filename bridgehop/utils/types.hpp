@@ -15,7 +15,6 @@ namespace bhop::types {
         ERR_INVALID_ARG,
         ERR_INVALID_STATE,
         ERR_INVALID_SIZE,
-        ERR_BUSY,
 
         ERR_NO_FREE_MESSAGE_SLOTS,
         ERR_INVALID_CREDENTIALS,
@@ -31,35 +30,32 @@ namespace bhop::types {
     };
 
     [[nodiscard]] constexpr const char* error_code_to_string(error_t error) {
-        using enum error_t;
         switch (error) {
-            case ERR_OK:
+            case error_t::ERR_OK:
                 return "ERR_OK";
-            case ERR_INVALID_ARG:
+            case error_t::ERR_INVALID_ARG:
                 return "ERR_INVALID_ARG";
-            case ERR_INVALID_STATE:
+            case error_t::ERR_INVALID_STATE:
                 return "ERR_INVALID_STATE";
-            case ERR_BUSY:
-                return "ERR_BUSY";
-            case ERR_NO_FREE_MESSAGE_SLOTS:
+            case error_t::ERR_NO_FREE_MESSAGE_SLOTS:
                 return "ERR_NO_FREE_MESSAGE_SLOTS";
-            case ERR_INVALID_CREDENTIALS:
+            case error_t::ERR_INVALID_CREDENTIALS:
                 return "ERR_INVALID_CREDENTIALS";
-            case ERR_INVALID_SIZE:
+            case error_t::ERR_INVALID_SIZE:
                 return "ERR_INVALID_SIZE";
-            case ERR_SESSION_FAILED_TO_OPEN:
+            case error_t::ERR_SESSION_FAILED_TO_OPEN:
                 return "ERR_SESSION_FAILED_TO_OPEN";
-            case ERR_CONTACT_ALREADY_EXISTS:
+            case error_t::ERR_CONTACT_ALREADY_EXISTS:
                 return "ERR_CONTACT_ALREADY_EXISTS";
-            case ERR_CONTACT_NOT_EXIST:
+            case error_t::ERR_CONTACT_NOT_EXIST:
                 return "ERR_CONTACT_NOT_EXIST";
-            case ERR_CONTACT_LIST_FULL:
+            case error_t::ERR_CONTACT_LIST_FULL:
                 return "ERR_CONTACT_LIST_FULL";
-            case ERR_SESSION_PENDING:
+            case error_t::ERR_SESSION_PENDING:
                 return "ERR_SESSION_PENDING";
-            case ERR_SESSION_ALREADY_EXIST_WITH_PEER:
+            case error_t::ERR_SESSION_ALREADY_EXIST_WITH_PEER:
                 return "ERR_SESSION_ALREADY_EXIST_WITH_PEER";
-            case ERR_SESSION_NOT_EXIST_WITH_PEER:
+            case error_t::ERR_SESSION_NOT_EXIST_WITH_PEER:
                 return "ERR_SESSION_NOT_EXIST_WITH_PEER";
             default:
                 return "ERR_UNKNOWN";
