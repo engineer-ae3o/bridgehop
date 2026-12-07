@@ -69,7 +69,7 @@ namespace bhop::active {
         }
 
     private:
-        using tick_type_t = typename system_t::tick_type_t;
+        using tick_type_t = system_t::tick_type_t;
         using rate_slot_t = std::pair<types::node_id_t, tick_type_t>;
 
         std::array<rate_slot_t, rate_table_size> m_rate_table{};

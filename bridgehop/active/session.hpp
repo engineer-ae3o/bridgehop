@@ -118,10 +118,9 @@ namespace bhop::active {
                         // we just erase all of our state with the peer and return
                         on_session_close(sid, reason, true);
                         return types::error_t::ERR_OK;
-                    } else {
-                        // Return a plain error since a close packet cannot be sent
-                        return types::error_t::ERR_SESSION_PENDING;
                     }
+                    // Return a plain error since a close packet cannot be sent
+                    return types::error_t::ERR_SESSION_PENDING;
 
                 case state_t::ESTABLISHED:
                     // Session already exists in the established state with the peer
@@ -233,8 +232,10 @@ namespace bhop::active {
             };
 
             // Transmit the message packet
-            transmit_packet({reinterpret_cast<const uint8_t*>(&message_packet),
-                             constants::DATA_PACKET_METADATA_SIZE + message.size()});
+            transmit_packet({
+                reinterpret_cast<const uint8_t*>(&message_packet),
+                constants::DATA_PACKET_METADATA_SIZE + message.size(),
+            });
 
             // Reschedule the timer since a timestamp (message time of send) was updated
             reschedule(session_id.value());
@@ -316,8 +317,8 @@ namespace bhop::active {
         }
 
     private:
-        using timer_handle_t = typename timers_t::timer_handle_t;
-        using tick_type_t    = typename system_t::tick_type_t;
+        using timer_handle_t = timers_t::timer_handle_t;
+        using tick_type_t    = system_t::tick_type_t;
 
         // References to data owned by the active node class and needed by us
         config_file_t&                m_device_identity;
@@ -586,8 +587,10 @@ namespace bhop::active {
             // Increment and save our handshake counter before transmission
             m_device_identity.handshake_counter++;
             m_config.filesystem.write(types::file_t::CONFIG,
-                                      {reinterpret_cast<const uint8_t*>(&m_device_identity.handshake_counter),
-                                       sizeof(m_device_identity.handshake_counter)},
+                                      {
+                                          reinterpret_cast<const uint8_t*>(&m_device_identity.handshake_counter),
+                                          sizeof(m_device_identity.handshake_counter),
+                                      },
                                       offsetof(config_file_t, handshake_counter));
 
             // Transmit the handshake packet
@@ -715,8 +718,10 @@ namespace bhop::active {
             // Increment and save our handshake counter to our config file before transmission
             m_device_identity.handshake_counter++;
             m_config.filesystem.write(types::file_t::CONFIG,
-                                      {reinterpret_cast<const uint8_t*>(&m_device_identity.handshake_counter),
-                                       sizeof(m_device_identity.handshake_counter)},
+                                      {
+                                          reinterpret_cast<const uint8_t*>(&m_device_identity.handshake_counter),
+                                          sizeof(m_device_identity.handshake_counter),
+                                      },
                                       offsetof(config_file_t, handshake_counter));
 
             // Save the new handshake counter received for this peer to our contacts file before transmission

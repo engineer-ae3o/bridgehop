@@ -79,7 +79,19 @@ namespace bhop::constants {
     constexpr inline uint32_t         HKDF_OUTPUT_LEN_BYTES   = (AES_KEY_LEN_BYTES * 2) + (AES_NONCE_LEN_BYTES * 2);
     constexpr inline std::string_view BRIDGEHOP_HKDF_INFO_STR = "BridgeHop-v1";
     constexpr inline std::array<uint8_t, BRIDGEHOP_HKDF_INFO_STR.size()> BRIDGEHOP_HKDF_INFO_STR_ARRAY = {
-        'B', 'r', 'i', 'd', 'g', 'e', 'H', 'o', 'p', '-', 'v', '1'};
+        'B',
+        'r',
+        'i',
+        'd',
+        'g',
+        'e',
+        'H',
+        'o',
+        'p',
+        '-',
+        'v',
+        '1',
+    };
 
     // Assymetric crypto keys and signature sizes. Covers the public and private keys
     constexpr inline uint32_t X25519_KEY_LEN_BYTES             = 32;

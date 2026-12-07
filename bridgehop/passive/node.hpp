@@ -101,7 +101,10 @@ namespace bhop::passive {
 
         // Handles all timers and callback registration
         node_timer_t<mutex_t, timers_t, transport_t, false> m_node_timer{
-            m_config.mutex, m_config.timer, m_config.transport};
+            m_config.mutex,
+            m_config.timer,
+            m_config.transport,
+        };
 
         void cleanup() {
             m_cache.erase();

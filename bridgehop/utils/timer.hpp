@@ -22,7 +22,7 @@ namespace bhop {
     template<platform::mutex mutex_t, platform::timer timers_t, platform::transport transport_t, bool is_active_node>
     class node_timer_t {
     public:
-        using timer_handle_t  = typename timers_t::timer_handle_t;
+        using timer_handle_t  = timers_t::timer_handle_t;
         using callback_type_t = void (*)(void*, timer_handle_t);
 
         node_timer_t(mutex_t& mutex, timers_t& timer, transport_t& transport)
@@ -86,7 +86,7 @@ namespace bhop {
         // Ends any previously pending timers for the session before registering the new requested one
         [[nodiscard]] timer_handle_t
         start_session_timer(types::sid_t sid, callback_type_t callback, void* ctx, uint32_t timeout_ms)
-            requires(is_active_node)
+            requires is_active_node
         {
             end_session_timer(sid);
             m_session_timers[sid] = m_timer.create_start_timer(callback, ctx, timeout_ms);
@@ -95,7 +95,7 @@ namespace bhop {
 
         // Ends any previously pending timers for the session
         void end_session_timer(types::sid_t sid)
-            requires(is_active_node)
+            requires is_active_node
         {
             auto& session_timer = m_session_timers[sid];
             if (session_timer.has_value()) {

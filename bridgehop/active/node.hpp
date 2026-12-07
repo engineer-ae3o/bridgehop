@@ -249,7 +249,10 @@ namespace bhop::active {
 
         // Handles all timers and callback registration
         node_timer_t<mutex_t, timers_t, transport_t, true> m_node_timer{
-            m_config.mutex, m_config.timer, m_config.transport};
+            m_config.mutex,
+            m_config.timer,
+            m_config.transport,
+        };
 
         // Handles all events related to sessions
         session_t<transport_t,
@@ -263,7 +266,14 @@ namespace bhop::active {
                   sha256_t,
                   system_t>
             m_sessions{
-                m_device_identity, m_file_storage, m_packet_id_salt, m_cache, m_node_timer, m_config, m_debug_counter};
+                m_device_identity,
+                m_file_storage,
+                m_packet_id_salt,
+                m_cache,
+                m_node_timer,
+                m_config,
+                m_debug_counter,
+        };
 
         void cleanup() {
             m_sessions.close_all();

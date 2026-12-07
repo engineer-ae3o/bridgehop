@@ -61,61 +61,56 @@ namespace bhop::packet {
         SESSION_CLOSE      = 4,
     };
 
+    // Convert a byte pointer to a type pointer safely
+    template<typename T>
+    inline T* get_pointer_to(std::span<uint8_t> packet) {
+#ifdef __cpp_lib_start_lifetime_as
+        return std::start_lifetime_as<T>(packet.data());
+#else
+        return std::launder(reinterpret_cast<T*>(packet.data()));
+#endif
+    }
+
+    template<typename T>
+    inline const T* get_pointer_to(std::span<const uint8_t> packet) {
+#ifdef __cpp_lib_start_lifetime_as
+        return std::start_lifetime_as<const T>(packet.data());
+#else
+        return std::launder(reinterpret_cast<const T*>(packet.data()));
+#endif
+    }
+
     // Returns a pointer to the header of a given packet. Also checks the length
     // of the packet and makes sure its at least the size of the packet header.
     [[nodiscard]] inline header_t* get_header_of(std::span<uint8_t> packet) {
         if (packet.size() < constants::HEADER_PACKET_SIZE) {
             return nullptr;
         }
-#if defined(__cpp_lib_start_lifetime_as)
-        return std::start_lifetime_as<header_t>(packet.data());
-#else
-        return std::launder(reinterpret_cast<header_t*>(packet.data()));
-#endif
+        return get_pointer_to<header_t>(packet);
     }
 
     [[nodiscard]] inline const header_t* get_header_of(std::span<const uint8_t> packet) {
         if (packet.size() < constants::HEADER_PACKET_SIZE) {
             return nullptr;
         }
-#if defined(__cpp_lib_start_lifetime_as)
-        return std::start_lifetime_as<header_t>(packet.data());
-#else
-        return std::launder(reinterpret_cast<const header_t*>(packet.data()));
-#endif
+        return get_pointer_to<const header_t>(packet);
     }
 
     // Return pointers to the body of the different packet types
     [[nodiscard]] inline const handshake_t* get_handshake_body(std::span<const uint8_t> packet) {
-#if defined(__cpp_lib_start_lifetime_as)
-        return std::start_lifetime_as<handshake_t>(packet.data() + sizeof(header_t));
-#else
-        return std::launder(reinterpret_cast<const handshake_t*>(packet.data() + sizeof(header_t)));
-#endif
+        return get_pointer_to<const handshake_t>(packet);
     }
 
     [[nodiscard]] inline const close_t* get_close_body(std::span<const uint8_t> packet) {
-#if defined(__cpp_lib_start_lifetime_as)
-        return std::start_lifetime_as<close_t>(packet.data() + sizeof(header_t));
-#else
-        return std::launder(reinterpret_cast<const close_t*>(packet.data() + sizeof(header_t)));
-#endif
+        return get_pointer_to<const close_t>(packet);
     }
 
     [[nodiscard]] inline const message_ack_t* get_message_ack_body(std::span<const uint8_t> packet) {
-#if defined(__cpp_lib_start_lifetime_as)
-        return std::start_lifetime_as<message_ack_t>(packet.data() + sizeof(header_t));
-#else
-        return std::launder(reinterpret_cast<const message_ack_t*>(packet.data() + sizeof(header_t)));
-#endif
+        return get_pointer_to<const message_ack_t>(packet);
     }
 
     [[nodiscard]] inline const message_data_t* get_message_body(std::span<const uint8_t> packet) {
-#if defined(__cpp_lib_start_lifetime_as)
-        return std::start_lifetime_as<message_data_t>(packet.data() + sizeof(header_t));
-#else
-        return std::launder(reinterpret_cast<const message_data_t*>(packet.data() + sizeof(header_t)));
-#endif
+        return get_pointer_to<const message_data_t>(packet);
     }
 
     [[nodiscard]] inline std::span<const uint8_t> get_message_data(std::span<const uint8_t> packet) {

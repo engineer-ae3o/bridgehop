@@ -38,8 +38,8 @@ namespace bhop::platform {
     };
 
     template<class T>
-    concept timer = requires(T&                         type,
-                             typename T::timer_handle_t timer,
+    concept timer = requires(T&                type,
+                             T::timer_handle_t timer,
                              void (*callback)(void*, typename T::timer_handle_t),
                              void*    ctx,
                              uint32_t timeout_ms) {

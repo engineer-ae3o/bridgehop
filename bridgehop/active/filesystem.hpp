@@ -57,9 +57,10 @@ namespace bhop::active {
         types::error_t delete_contact(const types::node_id_t& node_id) {
             for (uint32_t i = 0; i < config::MAX_CONTACTS; i++) {
                 if (m_contacts_file[i].used && m_contacts_file[i].node_id == node_id) {
-                    m_contacts_file[i].used = false;
+                    // Construct an empty contact slot and write back to the file with the index as the file offset
+                    constexpr contact_slot_t contact = {.used = false, .node_id = {}, .handshake_counter = 0};
                     m_filesystem.write(
-                        types::file_t::CONTACTS, utils::get_byte_span(m_contacts_file[i]), i * sizeof(contact_slot_t));
+                        types::file_t::CONTACTS, utils::get_byte_span(contact), i * sizeof(contact_slot_t));
                     return types::error_t::ERR_OK;
                 }
             }
@@ -97,13 +98,6 @@ namespace bhop::active {
             return std::nullopt;
         }
 
-        // Gets the prefix of a given node ID
-        [[nodiscard]] static types::node_id_prefix_t get_prefix(const types::node_id_t& node_id) {
-            types::node_id_prefix_t prefix;
-            std::memcpy(prefix.data(), node_id.data(), prefix.size());
-            return prefix;
-        }
-
         // These two are to be used together
         // This function returns the number of full IDs that start with this prefix
         [[nodiscard]] uint32_t get_num_contacts_matching_prefix(const types::node_id_prefix_t& prefix) const {
@@ -130,6 +124,13 @@ namespace bhop::active {
                 }
             }
             return std::nullopt;
+        }
+
+        // Gets the prefix of a given node ID
+        [[nodiscard]] static types::node_id_prefix_t get_prefix(const types::node_id_t& node_id) {
+            types::node_id_prefix_t prefix;
+            std::memcpy(prefix.data(), node_id.data(), prefix.size());
+            return prefix;
         }
 
     private:

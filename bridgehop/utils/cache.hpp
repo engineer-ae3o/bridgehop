@@ -16,7 +16,7 @@ namespace bhop::dedupe {
     template<platform::system system_t, std::size_t N = config::DEDUPE_CACHE_SIZE>
     class cache_t {
     public:
-        using tick_type_t = typename system_t::tick_type_t;
+        using tick_type_t = system_t::tick_type_t;
 
         // A slot with a timestamp of 0 indicates an empty slot
         using element_t = std::pair<types::packet_id_t, tick_type_t>;
