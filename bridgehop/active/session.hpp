@@ -1034,14 +1034,14 @@ namespace bhop::active {
         }
 
         [[nodiscard]] bool handler_message_data(std::span<const uint8_t> packet) {
-            const auto* header  = packet::get_header_of(packet);
-            const auto* body    = packet::get_message_body(packet);
-            const auto  message = packet::get_message_data(packet);
+            const auto* header     = packet::get_header_of(packet);
+            const auto* body       = packet::get_message_body(packet);
+            const auto  ciphertext = packet::get_message_ciphertext(packet);
 
             // TODO
             (void)header;
             (void)body;
-            (void)message;
+            (void)ciphertext;
 
             // Inform the user through the sink that we have received a message
             // m_config.event_sink(m_config.arg, event_t::MESSAGE_RECEIVED, msg_recv_data_t{peer, message});

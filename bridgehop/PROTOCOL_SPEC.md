@@ -229,7 +229,7 @@ The duplicate hash of a packet is the first 8 bytes of SHA256(salt followed by e
 
 | Setting | Default |
 |---|---|
-| Cache size | 2048 entries (configurable) |
+| Cache size | 512 entries (configurable) |
 | Entry lifetime | 120 seconds since the packet was first heard |
 | When full | evict the oldest entry |
 | Delay before relaying | random, 0 to 5s (configurable) |

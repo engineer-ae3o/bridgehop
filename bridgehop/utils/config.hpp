@@ -21,7 +21,7 @@ namespace bhop::config {
 
     // Starting hop count per packet and dedupe cache parameters
     constexpr inline uint32_t STARTING_HOP_COUNT            = 10;
-    constexpr inline uint32_t DEDUPE_CACHE_SIZE             = 2048;
+    constexpr inline uint32_t DEDUPE_CACHE_SIZE             = 512;
     constexpr inline uint32_t DEDUPE_CACHE_ENTRY_TIMEOUT_MS = 120 * 1000;
 
     // Maxmimum active (open) sessions at any given point and maxmimum

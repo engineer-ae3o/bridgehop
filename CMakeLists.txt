@@ -29,6 +29,9 @@ set(CMAKE_C_FLAGS_RELEASE "-O3 -flto -DNDEBUG")
 set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
 set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE}")
 
+# Turn off CMake scanning for modules
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
 # Warnings
 function(bh_flags langs ids)
     string(REPLACE ";" "," ids_csv "${ids}")

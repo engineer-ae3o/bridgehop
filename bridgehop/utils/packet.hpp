@@ -63,59 +63,45 @@ namespace bhop::packet {
 
     // Convert a byte pointer to a type pointer safely
     template<typename T>
-    inline T* get_pointer_to(std::span<uint8_t> packet) {
-#ifdef __cpp_lib_start_lifetime_as
-        return std::start_lifetime_as<T>(packet.data());
-#else
-        return std::launder(reinterpret_cast<T*>(packet.data()));
-#endif
-    }
-
-    template<typename T>
     inline const T* get_pointer_to(std::span<const uint8_t> packet) {
 #ifdef __cpp_lib_start_lifetime_as
-        return std::start_lifetime_as<const T>(packet.data());
+        // Safe because the standard says so
+        return std::start_lifetime_as<T>(packet.data());
 #else
+        // Safe because of the [[__gnu__::__may_alias__]] attribute
         return std::launder(reinterpret_cast<const T*>(packet.data()));
 #endif
     }
 
     // Returns a pointer to the header of a given packet. Also checks the length
     // of the packet and makes sure its at least the size of the packet header.
-    [[nodiscard]] inline header_t* get_header_of(std::span<uint8_t> packet) {
-        if (packet.size() < constants::HEADER_PACKET_SIZE) {
+    [[nodiscard]] inline const header_t* get_header_of(std::span<const uint8_t> packet) {
+        if (packet.size() < sizeof(header_t)) {
             return nullptr;
         }
         return get_pointer_to<header_t>(packet);
     }
 
-    [[nodiscard]] inline const header_t* get_header_of(std::span<const uint8_t> packet) {
-        if (packet.size() < constants::HEADER_PACKET_SIZE) {
-            return nullptr;
-        }
-        return get_pointer_to<const header_t>(packet);
-    }
-
-    // Return pointers to the body of the different packet types
+    // Get pointers to the bodies of the different packet types, skipping the packet header
     [[nodiscard]] inline const handshake_t* get_handshake_body(std::span<const uint8_t> packet) {
-        return get_pointer_to<const handshake_t>(packet);
+        return get_pointer_to<handshake_t>(packet.subspan(sizeof(header_t)));
     }
 
     [[nodiscard]] inline const close_t* get_close_body(std::span<const uint8_t> packet) {
-        return get_pointer_to<const close_t>(packet);
+        return get_pointer_to<close_t>(packet.subspan(sizeof(header_t)));
     }
 
     [[nodiscard]] inline const message_ack_t* get_message_ack_body(std::span<const uint8_t> packet) {
-        return get_pointer_to<const message_ack_t>(packet);
+        return get_pointer_to<message_ack_t>(packet.subspan(sizeof(header_t)));
     }
 
     [[nodiscard]] inline const message_data_t* get_message_body(std::span<const uint8_t> packet) {
-        return get_pointer_to<const message_data_t>(packet);
+        return get_pointer_to<message_data_t>(packet.subspan(sizeof(header_t)));
     }
 
-    [[nodiscard]] inline std::span<const uint8_t> get_message_data(std::span<const uint8_t> packet) {
-        return {packet.data() + (sizeof(header_t) + sizeof(message_data_t)),
-                packet.size() - (sizeof(header_t) + sizeof(message_data_t))};
+    // Get a span to the message ciphertext in a packet, skipping the packet header and message metadata
+    [[nodiscard]] inline std::span<const uint8_t> get_message_ciphertext(std::span<const uint8_t> packet) {
+        return packet.subspan(sizeof(header_t) + sizeof(message_data_t));
     }
 
 } // namespace bhop::packet
