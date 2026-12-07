@@ -169,9 +169,10 @@ namespace bhop::active {
             // Find any free slot for storing this message's auth tag
             std::optional<types::msg_id_t> free_msg_id = std::nullopt;
             for (types::msg_id_t i = 0; i < config::MAX_MESSAGES_SEND_ALLOWED; i++) {
-                if (!session.pending_sent_messages[i].is_slot_used) {
-                    session.pending_sent_messages[i].is_slot_used = true;
-                    free_msg_id                                   = i;
+                auto& slot = session.pending_sent_messages[i];
+                if (!slot.is_used) {
+                    slot.is_used = true;
+                    free_msg_id  = i;
                     break;
                 }
             }
@@ -195,6 +196,7 @@ namespace bhop::active {
                 // The actual message
                 std::array<uint8_t, config::MAX_MESSAGE_SIZE_BYTES> data{};
             };
+            static_assert(sizeof(message_packet_t) == config::TRANSPORT_MTU_BYTES);
 
             // Build the message packet
             message_packet_t message_packet = {
@@ -226,7 +228,7 @@ namespace bhop::active {
             // save the message auth tag and mark the slot as used
             session.normal.send_counter++;
             session.pending_sent_messages[free_msg_id.value()] = {
-                .is_slot_used = true,
+                .is_used      = true,
                 .auth_tag     = message_packet.body.auth_tag,
                 .time_of_send = system_t::now_ms(),
             };
@@ -243,13 +245,14 @@ namespace bhop::active {
             return free_msg_id.value();
         }
 
-        // Closes all open session, regardless of their state with us
+        // Empties the rate limit table and closes all open session, regardless of their state with us
         void close_all() {
             for (const auto& session : m_sessions) {
                 if (session.normal.state != state_t::NONE) {
                     (void)close(session.peer_id);
                 }
             }
+            m_rate_limit.erase();
         }
 
         // To be called from the packet reception callback
@@ -290,21 +293,25 @@ namespace bhop::active {
                         return false;
                     }
                     return handler_message_data(packet);
+
                 case packet::type_t::HANDSHAKE_INITIATE:
                     if (packet.size() != constants::HANDSHAKE_FULL_PACKET_SIZE) {
                         return false;
                     }
                     return handler_handshake_initiate(packet);
+
                 case packet::type_t::HANDSHAKE_RESPONSE:
                     if (packet.size() != constants::HANDSHAKE_FULL_PACKET_SIZE) {
                         return false;
                     }
                     return handler_handshake_response(packet);
+
                 case packet::type_t::MESSAGE_ACK:
                     if (packet.size() != constants::MESSAGE_ACK_FULL_PACKET_SIZE) {
                         return false;
                     }
                     return handler_message_ack(packet);
+
                 case packet::type_t::SESSION_CLOSE:
                     if (packet.size() != constants::CLOSE_FULL_PACKET_SIZE) {
                         return false;
@@ -390,7 +397,7 @@ namespace bhop::active {
 
         // Messages waiting to be confirmed by a peer
         struct pending_message_t {
-            bool                  is_slot_used{};
+            bool                  is_used{};
             types::aes_auth_tag_t auth_tag{};
             tick_type_t           time_of_send{};
         };
@@ -474,8 +481,8 @@ namespace bhop::active {
         }
 
         // Validate a received handshake initiation packet
-        [[nodiscard]] bool validate_handshake_initiate_packet(std::span<const uint8_t> packet,
-                                                              const contact_slot_t&    peer) {
+        [[nodiscard]] bool validate_handshake_initiate_packet(const contact_slot_t&    peer,
+                                                              std::span<const uint8_t> packet) {
             const auto* header = packet::get_header_of(packet);
             const auto* body   = packet::get_handshake_body(packet);
 
@@ -601,8 +608,8 @@ namespace bhop::active {
         }
 
         // Builds and transmits a handshake response packet
-        [[nodiscard]] bool send_handshake_response_packet(std::span<const uint8_t>    packet,
-                                                          const types::node_id_t&     peer,
+        [[nodiscard]] bool send_handshake_response_packet(const types::node_id_t&     peer,
+                                                          std::span<const uint8_t>    packet,
                                                           std::optional<types::sid_t> sid,
                                                           bool                        replace_old_session = false) {
             const auto* body = packet::get_handshake_body(packet);
@@ -804,7 +811,7 @@ namespace bhop::active {
 
             // Report all messages waiting for confirmation as failed
             for (types::msg_id_t i = 0; i < config::MAX_MESSAGES_SEND_ALLOWED; i++) {
-                if (pending[i].is_slot_used) {
+                if (pending[i].is_used) {
                     // Inform the user through the sink that this pending message has failed to be confirmed
                     m_config.event_sink(m_config.arg, event_t::MESSAGE_SEND_FAILED, msg_send_event_t{peer_id, i});
                 }
@@ -837,7 +844,7 @@ namespace bhop::active {
 
                 // Rate limit, check handshake counter, public Ed25519 key and verify signature received
                 const auto& peer = contact.value();
-                if (!validate_handshake_initiate_packet(packet, peer)) {
+                if (!validate_handshake_initiate_packet(peer, packet)) {
                     continue;
                 }
 
@@ -846,7 +853,7 @@ namespace bhop::active {
                 if (session_id == std::nullopt) {
                     // This is a handshake request for a new session from a node we don't have any previous session with
                     // Generate our X25519 secret, get the HKDF output and our AES keys and transmit the handshake response
-                    if (!send_handshake_response_packet(packet, peer.node_id, std::nullopt)) {
+                    if (!send_handshake_response_packet(peer.node_id, packet, std::nullopt)) {
                         continue;
                     }
                     return true;
@@ -870,7 +877,7 @@ namespace bhop::active {
                             if (ret > 0) {
                                 // Our ID is higher. We have to build and send a response packet to our peer
                                 // and replace our old pending initiator session since we lost the tiebreak
-                                if (!send_handshake_response_packet(packet, peer.node_id, session_id.value(), true)) {
+                                if (!send_handshake_response_packet(peer.node_id, packet, session_id.value(), true)) {
                                     continue;
                                 }
                             } else {
@@ -881,7 +888,7 @@ namespace bhop::active {
                             }
                         } else {
                             // Peer wants to replace a pending session with us
-                            if (!send_handshake_response_packet(packet, peer.node_id, session_id.value())) {
+                            if (!send_handshake_response_packet(peer.node_id, packet, session_id.value())) {
                                 continue;
                             }
                         }
@@ -889,7 +896,7 @@ namespace bhop::active {
 
                     case state_t::ESTABLISHED:
                         // Peer wants to replace an already established session with us
-                        if (!send_handshake_response_packet(packet, peer.node_id, session_id.value())) {
+                        if (!send_handshake_response_packet(peer.node_id, packet, session_id.value())) {
                             continue;
                         }
                         break;

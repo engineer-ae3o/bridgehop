@@ -53,9 +53,10 @@ namespace bhop::config {
     constexpr inline uint32_t MAX_TIMERS_PER_ACTIVE_NODES  = MAX_ACTIVE_SESSIONS + MAX_PENDING_PACKETS_TO_RELAY;
     constexpr inline uint32_t MAX_TIMERS_PER_PASSIVE_NODES = MAX_PENDING_PACKETS_TO_RELAY;
 
-    // Handshake rate limit: the minimum time that has to pass before another peer can send a handshake
-    constexpr inline uint32_t MINIMUM_INTERVAL_PER_HANDSHAKE_ATTEMPT_MS = 5 * 1000;
-    constexpr inline uint32_t MAX_PEERS_TO_RATE_LIMIT                   = 20;
+    // Handshake rate limit: the minimum time that has to pass before another peer can send an initiation handshake packet
+    // And the maximum number of peer IDs that can be rate limited at any given time. Oldest peer ID gets evicted when full
+    constexpr inline uint32_t RATE_LIMIT_INTERVAL_MS  = 5 * 1000;
+    constexpr inline uint32_t MAX_PEERS_TO_RATE_LIMIT = 20;
 
     // When transmitting a message ack packet, it is copied and transmitted a given number of times;
     // each within a a random delay within this given range of the other.

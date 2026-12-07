@@ -3,6 +3,7 @@
 
 #include "utils/platform.hpp"
 #include "utils/config.hpp"
+#include "utils/common.hpp"
 #include "utils/types.hpp"
 
 #include <array>
@@ -15,6 +16,10 @@ namespace bhop::active {
     template<platform::system system_t, std::size_t rate_table_size = config::MAX_PEERS_TO_RATE_LIMIT>
     class rate_limit_t {
     public:
+        constexpr void erase() {
+            system_t::secure_memset(utils::get_byte_span(m_rate_table));
+        }
+
         constexpr void add_node_id(const types::node_id_t& peer) {
             // Check if the node already exists in the table and update its timestamp if it does
             const tick_type_t now_ms = get_now_ms();
@@ -23,7 +28,7 @@ namespace bhop::active {
                 if (has_expired(timestamp_ms, now_ms)) {
                     timestamp_ms = 0;
                 }
-                // If the node already exists in table, update the slot's timestamp
+                // If the node already exists in table, simply refresh the slot's timestamp
                 if ((timestamp_ms != 0) && (node_id == peer)) {
                     timestamp_ms = now_ms;
                     return;
@@ -70,13 +75,14 @@ namespace bhop::active {
 
     private:
         using tick_type_t = system_t::tick_type_t;
+
+        // A slot with a timestamp of 0 indicates an empty slot
         using rate_slot_t = std::pair<types::node_id_t, tick_type_t>;
 
         std::array<rate_slot_t, rate_table_size> m_rate_table{};
 
         [[nodiscard]] static constexpr bool has_expired(tick_type_t timestamp_ms, tick_type_t now_ms) {
-            return ((now_ms - timestamp_ms) >=
-                    static_cast<tick_type_t>(config::MINIMUM_INTERVAL_PER_HANDSHAKE_ATTEMPT_MS));
+            return ((now_ms - timestamp_ms) >= static_cast<tick_type_t>(config::RATE_LIMIT_INTERVAL_MS));
         }
 
         [[nodiscard]] static constexpr tick_type_t get_now_ms() {

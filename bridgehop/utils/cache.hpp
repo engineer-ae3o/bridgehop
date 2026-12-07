@@ -16,11 +16,6 @@ namespace bhop::dedupe {
     template<platform::system system_t, std::size_t N = config::DEDUPE_CACHE_SIZE>
     class cache_t {
     public:
-        using tick_type_t = system_t::tick_type_t;
-
-        // A slot with a timestamp of 0 indicates an empty slot
-        using element_t = std::pair<types::packet_id_t, tick_type_t>;
-
         constexpr void erase() {
             system_t::secure_memset(utils::get_byte_span(m_cache));
         }
@@ -98,6 +93,11 @@ namespace bhop::dedupe {
         }
 
     private:
+        using tick_type_t = system_t::tick_type_t;
+
+        // A slot with a timestamp of 0 indicates an empty slot
+        using element_t = std::pair<types::packet_id_t, tick_type_t>;
+
         // Stores the packet ID and its age (time of entry into the cache)
         std::array<element_t, N> m_cache{};
 
