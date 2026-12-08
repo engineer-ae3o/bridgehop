@@ -104,6 +104,14 @@ namespace bhop {
             }
         }
 
+        // Sets a session timer handle to null. Should only be called when the timer fires
+        // (since its resources are freed by the application without our knowledge)
+        void free_session_timer_handle(types::sid_t sid)
+            requires is_active_node
+        {
+            m_session_timers[sid] = std::nullopt;
+        }
+
     private:
         // The original timer and transport layer objects owned by a node.
         // Their lifetimes are managed by the calling node object.

@@ -18,6 +18,8 @@
 #include <cstddef>
 #include <utility>
 #include <cstdint>
+#include <variant>
+#include <cstring>
 #include <optional>
 #include <expected>
 
@@ -621,6 +623,8 @@ namespace bhop::active {
 
             if (!x25519_t::get_shared_secret(body->x25519_pub_key, x25519.private_key, shared_secret)) {
                 // Invalid output from the keys
+                system_t::secure_memset(utils::get_byte_span(x25519));
+                system_t::secure_memset(utils::get_byte_span(shared_secret));
                 return false;
             }
 
@@ -732,10 +736,7 @@ namespace bhop::active {
                                       offsetof(config_file_t, handshake_counter));
 
             // Save the new handshake counter received for this peer to our contacts file before transmission
-            m_config.filesystem.write(types::file_t::CONTACTS,
-                                      utils::get_byte_span(body->handshake_counter),
-                                      m_file_storage.get_contact_byte_offset(peer).value() +
-                                          offsetof(contact_slot_t, handshake_counter));
+            (void)m_file_storage.update_peer_handshake_counter(peer, body->handshake_counter);
 
             // Transmit the handshake packet
             transmit_packet(utils::get_byte_span(handshake_packet));
@@ -1002,8 +1003,8 @@ namespace bhop::active {
                 system_t::secure_memset(utils::get_byte_span(session.normal.keys));
                 system_t::secure_memset(utils::get_byte_span(shared_secret));
 
-                // Save the newly derived AES keys and IV to the tentative session slot
-                // Overwrite any tentative session that may have existed before
+                // Save the newly derived AES keys and IV to the normal session slot
+                // Erase any tentative session that may have existed before
                 session.tentative.is_valid    = false;
                 session.tentative.keys        = {};
                 session.normal.state          = state_t::ESTABLISHED;
@@ -1023,10 +1024,7 @@ namespace bhop::active {
                 system_t::secure_memset(utils::get_byte_span(output));
 
                 // Save the new handshake counter received for this peer to our contacts file before transmission
-                m_config.filesystem.write(types::file_t::CONTACTS,
-                                          utils::get_byte_span(body->handshake_counter),
-                                          m_file_storage.get_contact_byte_offset(peer.node_id).value() +
-                                              offsetof(contact_slot_t, handshake_counter));
+                (void)m_file_storage.update_peer_handshake_counter(peer.node_id, body->handshake_counter);
 
                 // TODO: Start the idle session timer
 
@@ -1084,29 +1082,27 @@ namespace bhop::active {
             return true;
         }
 
-        // Timer scheduler
-        void reschedule(types::sid_t session_id) {
-            // Stop any currently running session timer (no-ops if no active timer)
-            m_node_timer.end_session_timer(session_id);
-
+        // Timer scheduler: Calculates the nearest timer deadline and sets the new timer timeout to that
+        void reschedule(types::sid_t sid) {
             // TODO: Recalculate the new timer deadline
             const uint32_t new_deadline = 0;
 
             // Restart the timer with the newly calculated deadline
-            m_sessions[session_id].timer = m_node_timer.start_session_timer(
-                session_id,
+            m_sessions[sid].timer = m_node_timer.start_session_timer(
+                sid,
                 [](void* arg, timer_handle_t timer_handle) {
                     // Get the sessions object and take the mutex
                     auto*                sessions = static_cast<session_t*>(arg);
                     utils::scoped_lock_t lock(sessions->m_config.mutex);
 
                     // Determine the session ID corresponding to this timer
-                    for (types::sid_t sid = 0; sid < config::MAX_ACTIVE_SESSIONS; sid++) {
-                        const auto& timer = sessions->m_sessions[sid].timer;
+                    for (types::sid_t i = 0; i < config::MAX_ACTIVE_SESSIONS; i++) {
+                        const auto& timer = sessions->m_sessions[i].timer;
                         if (timer.has_value() && (timer.value() == timer_handle)) {
-                            // Handle the timer expiry event and reschedule the timer
-                            sessions->on_timer_expiry(sid);
-                            sessions->reschedule(sid);
+                            // Handle the timer expiry event and reschedule the timer if necessary
+                            if (sessions->on_timer_expiry(i)) {
+                                sessions->reschedule(i);
+                            }
                             return;
                         }
                     }
@@ -1115,9 +1111,17 @@ namespace bhop::active {
                 new_deadline);
         }
 
-        void on_timer_expiry(types::sid_t sid) {
+        // Handles the timer expiry event. Returns true if the session still exists after
+        // the event has been handled. false if the event caused the session to be closed
+        [[nodiscard]] bool on_timer_expiry(types::sid_t sid) {
+            // Update the timer handle for this session slot since the timer has expired
+            m_node_timer.free_session_timer_handle(sid);
+            m_sessions[sid].timer = std::nullopt;
+
             // TODO: Figure out which session event fired and handle it
             (void)sid;
+
+            return true;
         }
     };
 

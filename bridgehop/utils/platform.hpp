@@ -132,7 +132,7 @@ namespace bhop::platform {
         { T::generate_keys(output, output) };
         // Get the shared secret from our private key and the peer's public keys
         // The first parameter is the peer's public key, the second our private key and the third, the shared secret
-        // Return true if the secret is generated successfully, false otherwise
+        // Return true if the secret is generated successfully, false if the secret is all zeros
         { T::get_shared_secret(input, input, output) } -> std::same_as<bool>;
     };
 

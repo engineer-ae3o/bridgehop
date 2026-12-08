@@ -43,10 +43,13 @@ namespace bhop::active {
             }
             for (uint32_t i = 0; i < config::MAX_CONTACTS; i++) {
                 if (!m_contacts_file[i].used) {
-                    // Construct the new contact and write back to the file with the index as the file offset
+                    // Construct the new contact
                     const contact_slot_t contact = {.used = true, .node_id = node_id, .handshake_counter = 0};
+                    // Update the file first
                     m_filesystem.write(
                         types::file_t::CONTACTS, utils::get_byte_span(contact), i * sizeof(contact_slot_t));
+                    // Update our ram copy
+                    m_contacts_file[i] = contact;
                     return types::error_t::ERR_OK;
                 }
             }
@@ -57,10 +60,34 @@ namespace bhop::active {
         types::error_t delete_contact(const types::node_id_t& node_id) {
             for (uint32_t i = 0; i < config::MAX_CONTACTS; i++) {
                 if (m_contacts_file[i].used && m_contacts_file[i].node_id == node_id) {
-                    // Construct an empty contact slot and write back to the file with the index as the file offset
+                    // Construct an empty contact slot
                     constexpr contact_slot_t contact = {.used = false, .node_id = {}, .handshake_counter = 0};
+                    // Update the file first
                     m_filesystem.write(
                         types::file_t::CONTACTS, utils::get_byte_span(contact), i * sizeof(contact_slot_t));
+                    // Update our ram copy
+                    m_contacts_file[i] = contact;
+                    return types::error_t::ERR_OK;
+                }
+            }
+            return types::error_t::ERR_CONTACT_NOT_EXIST;
+        }
+
+        // Update the handshake counter for a given peer
+        types::error_t update_peer_handshake_counter(const types::node_id_t& node_id, uint64_t handshake_counter) {
+            for (uint32_t i = 0; i < config::MAX_CONTACTS; i++) {
+                if (m_contacts_file[i].used && m_contacts_file[i].node_id == node_id) {
+                    // Create the updated contact slot for the peer
+                    const contact_slot_t contact = {
+                        .used              = true,
+                        .node_id           = node_id,
+                        .handshake_counter = handshake_counter,
+                    };
+                    // Update the file first
+                    m_filesystem.write(
+                        types::file_t::CONTACTS, utils::get_byte_span(contact), i * sizeof(contact_slot_t));
+                    // Update our ram copy
+                    m_contacts_file[i] = contact;
                     return types::error_t::ERR_OK;
                 }
             }
@@ -86,16 +113,6 @@ namespace bhop::active {
                 }
             }
             return num_contacts;
-        }
-
-        // Returns the byte offset of the given contatct's slot in the contacts file
-        [[nodiscard]] std::optional<uint32_t> get_contact_byte_offset(const types::node_id_t& node_id) const {
-            for (uint32_t i = 0; i < config::MAX_CONTACTS; i++) {
-                if (m_contacts_file[i].used && m_contacts_file[i].node_id == node_id) {
-                    return i * sizeof(contact_slot_t);
-                }
-            }
-            return std::nullopt;
         }
 
         // These two are to be used together
