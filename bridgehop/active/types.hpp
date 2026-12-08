@@ -67,9 +67,17 @@ namespace bhop::active {
              platform::timer      timers_t,
              platform::mutex      mutex_t>
     struct config_t {
+        // Tells the library if the current boot is the first or not
+        // The device identity is created on first boot and validated when not first boot
         bool is_first_boot{};
+
+        // A function which gets called by the library when an important event occurs
+        // The event type and data corresponding to that event are passed into the sink
+        // NOTE: The event sink must not call back into the library
         void (*event_sink)(void*, event_t, event_data_t){};
-        void*        arg{};
+        void* arg{};
+
+        // Other state needed by the library
         transport_t  transport{};
         filesystem_t filesystem{};
         timers_t     timer{};

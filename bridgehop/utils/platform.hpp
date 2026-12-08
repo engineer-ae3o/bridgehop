@@ -62,7 +62,7 @@ namespace bhop::platform {
     template<class T>
     concept filesystem = requires(
         T& type, types::file_t file, std::span<uint8_t> rw_data, std::span<const uint8_t> ro_data, uint32_t offset) {
-        // init initializes necessary state used by the filesystem object and deinit tears them down
+        // init opens (or creates on first boot) used files by the library and deinits closes them
         { type.init() };
         { type.deinit() };
         // Read and write into files used by this library. By the time the application calls into this
@@ -74,12 +74,7 @@ namespace bhop::platform {
 
     template<class T>
     concept mutex = requires(T& type) {
-        // init initializes necessary state used by the mutex object and deinit tears them down
-        // NOTE: The mutex object should be created as a recursive mutex type if the application
-        // calls back into the library from any of the above functions (the event sink included)
-        // This is because the library holds the mutex whenever it calls any of these functions
-        // as some of them touch its internal state, and would deadlock if any of the library's
-        // APIs are called from said functions, as plain mutexes are not re-entrant safe.
+        // init sets up the mutex object and deinit tears them down
         { type.init() };
         { type.deinit() };
         // Should block indefinitely till the mutex is released
