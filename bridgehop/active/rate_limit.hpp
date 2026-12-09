@@ -38,10 +38,6 @@ namespace bhop::active {
             auto* oldest_slot = m_rate_table.data();
             for (auto& slot : m_rate_table) {
                 auto& [node_id, timestamp_ms] = slot;
-                // Free this slot if it's passed its age of expiry
-                if (has_expired(timestamp_ms, now_ms)) {
-                    timestamp_ms = 0;
-                }
                 // Insert the node ID at this slot if free
                 if (timestamp_ms == 0) {
                     node_id      = peer;

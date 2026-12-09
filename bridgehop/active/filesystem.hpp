@@ -44,7 +44,11 @@ namespace bhop::active {
             for (uint32_t i = 0; i < config::MAX_CONTACTS; i++) {
                 if (!m_contacts_file[i].used) {
                     // Construct the new contact
-                    const contact_slot_t contact = {.used = true, .node_id = node_id, .handshake_counter = 0};
+                    const contact_slot_t contact = {
+                        .used              = true,
+                        .node_id           = node_id,
+                        .handshake_counter = 0,
+                    };
                     // Update the file first
                     m_filesystem.write(
                         types::file_t::CONTACTS, utils::get_byte_span(contact), i * sizeof(contact_slot_t));
@@ -61,7 +65,11 @@ namespace bhop::active {
             for (uint32_t i = 0; i < config::MAX_CONTACTS; i++) {
                 if (m_contacts_file[i].used && m_contacts_file[i].node_id == node_id) {
                     // Construct an empty contact slot
-                    constexpr contact_slot_t contact = {.used = false, .node_id = {}, .handshake_counter = 0};
+                    constexpr contact_slot_t contact = {
+                        .used              = false,
+                        .node_id           = {},
+                        .handshake_counter = 0,
+                    };
                     // Update the file first
                     m_filesystem.write(
                         types::file_t::CONTACTS, utils::get_byte_span(contact), i * sizeof(contact_slot_t));

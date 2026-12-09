@@ -44,7 +44,7 @@ namespace bhop::platform {
                              void*    ctx,
                              uint32_t timeout_ms) {
         typename T::timer_handle_t;
-        // init initializes necessary state used by the timer object and deinit tears them down
+        // init should initialize necessary state used by the timer object and deinit tears them down
         // deinit should also cancel all pending timers if there are any left. The timers should
         // be created as oneshot timers. The library will re-register them when needed.
         { type.init() };

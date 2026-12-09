@@ -178,7 +178,6 @@ add_custom_target(cppcheck
         --file-filter=${CMAKE_SOURCE_DIR}/host/test/src/**
         --file-filter=${CMAKE_SOURCE_DIR}/host/simulator/src/**
         --output-file=${CMAKE_BINARY_DIR}/cppcheck_report.txt
-        --output-file=${CMAKE_BINARY_DIR}/cppcheck_report.txt
         --checkers-report=${CMAKE_BINARY_DIR}/cppcheck_checks.txt
     COMMENT "Running static analysis..."
 )
