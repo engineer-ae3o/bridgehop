@@ -1,14 +1,14 @@
-#if defined(BUILD_TESTS)
+#ifdef BUILD_TESTS
 #include "test/runner.hpp"
 #endif
 
-#if defined(RUN_SIMULATOR)
+#ifdef RUN_SIMULATOR
 #include "simulator/run.hpp"
 #endif
 
 
 int main(int argc, char** argv) {
-#if defined(BUILD_TESTS)
+#ifdef BUILD_TESTS
     if (int ret = test::runner(argc, argv); ret != 0) {
         return ret;
     }
@@ -16,7 +16,7 @@ int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
 #endif
-#if defined(RUN_SIMULATOR)
+#ifdef RUN_SIMULATOR
     simulator::run();
 #endif
 }
