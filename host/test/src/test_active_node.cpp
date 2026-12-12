@@ -10,20 +10,21 @@
 #include <array>
 #include <cstring>
 
+
 namespace {
 
-    using node_t = bh::active::node_t<fake::transport_t,
-                                      fake::filesystem_t,
-                                      fake::timers_t,
-                                      fake::mutex_t,
-                                      fake::aes_t,
-                                      fake::ed25519_t,
-                                      fake::x25519_t,
-                                      fake::rng_t,
-                                      fake::sha256_t,
-                                      fake::system_t>;
-    using config_t = bh::active::config_t<fake::transport_t, fake::filesystem_t, fake::timers_t, fake::mutex_t>;
-    using err_t    = bh::types::error_t;
+    using node_t   = bhop::active::node_t<fake::transport_t,
+                                          fake::filesystem_t,
+                                          fake::timers_t,
+                                          fake::mutex_t,
+                                          fake::aes_t,
+                                          fake::ed25519_t,
+                                          fake::x25519_t,
+                                          fake::rng_t,
+                                          fake::sha256_t,
+                                          fake::system_t>;
+    using config_t = bhop::active::config_t<fake::transport_t, fake::filesystem_t, fake::timers_t, fake::mutex_t>;
+    using err_t    = bhop::types::error_t;
 
     using helpers::event_log_t;
     using helpers::peer_t;
@@ -40,12 +41,12 @@ namespace {
     }
 
     // The n-th distinct ID
-    bh::types::node_id_t make_numbered_id(uint32_t n) {
-        bh::types::node_id_t id{};
-        id[0] = static_cast<uint8_t>(n);
-        id[1] = static_cast<uint8_t>(n >> 8);
-        id[2] = 0xC0;
-        return id;
+    bhop::types::node_id_t make_numbered_id(uint32_t n) {
+        bhop::types::node_id_t node_id{};
+        node_id[0] = static_cast<uint8_t>(n);
+        node_id[1] = static_cast<uint8_t>(n >> 8);
+        node_id[2] = 0xC0;
+        return node_id;
     }
 
     // Boots a node once so an identity is saved in the config file, then shuts it down
@@ -58,9 +59,9 @@ namespace {
     void corrupt_config_byte(uint32_t offset) {
         fake::filesystem_t filesystem;
         uint8_t            byte = 0;
-        filesystem.read(bh::types::file_t::CONFIG, std::span<uint8_t>{&byte, 1}, offset);
+        filesystem.read(bhop::types::file_t::CONFIG, std::span<uint8_t>{&byte, 1}, offset);
         byte = static_cast<uint8_t>(byte ^ 0xFF);
-        filesystem.write(bh::types::file_t::CONFIG, std::span<const uint8_t>{&byte, 1}, offset);
+        filesystem.write(bhop::types::file_t::CONFIG, std::span<const uint8_t>{&byte, 1}, offset);
     }
 
 } // namespace
@@ -71,26 +72,26 @@ TEST_CASE("first boot creates an identity and saves it (spec 4)") {
     node_t      node(make_config(events));
     REQUIRE(node.init() == err_t::ERR_OK);
 
-    const auto id = node.get_our_node_id();
-    REQUIRE(id.has_value());
+    const auto node_id = node.get_our_node_id();
+    REQUIRE(node_id.has_value());
 
-    bh::active::config_file_t stored{};
-    std::memcpy(&stored, fake::filesystem_t::contents(bh::types::file_t::CONFIG).data(), sizeof(stored));
+    bhop::active::config_file_t stored{};
+    std::memcpy(&stored, fake::filesystem_t::contents(bhop::types::file_t::CONFIG).data(), sizeof(stored));
 
     // Handshake counter starts at 1
     const uint64_t counter = stored.handshake_counter;
     CHECK(counter == 1u);
 
     // Public key comes from the seed
-    bh::types::ed25519_key_t expected_pub_key{};
+    bhop::types::ed25519_key_t expected_pub_key{};
     fake::ed25519_t::get_pub_key_from_seed(stored.ed25519_seed, expected_pub_key);
     CHECK(stored.ed25519_pub_key == expected_pub_key);
 
     // Node ID is the first 12 bytes of SHA256(public key)
-    bh::types::sha256_digest_t digest{};
+    bhop::types::sha256_digest_t digest{};
     fake::sha256_t::hash(expected_pub_key, {}, digest);
-    CHECK(std::memcmp(stored.node_id.data(), digest.data(), bh::constants::NODE_ID_LEN_BYTES) == 0);
-    CHECK(stored.node_id == id.value());
+    CHECK(std::memcmp(stored.node_id.data(), digest.data(), bhop::constants::NODE_ID_LEN_BYTES) == 0);
+    CHECK(stored.node_id == node_id.value());
 }
 
 TEST_CASE("init refuses a config without an event sink") {
@@ -129,8 +130,8 @@ TEST_CASE("init and deinit") {
 
 TEST_CASE("the identity survives a reboot") {
     fake::reset_all();
-    event_log_t           events;
-    bh::types::node_id_t first_id{};
+    event_log_t            events;
+    bhop::types::node_id_t first_id{};
     {
         node_t node(make_config(events, true));
         REQUIRE(node.init() == err_t::ERR_OK);
@@ -145,18 +146,18 @@ TEST_CASE("the identity survives a reboot") {
 
 TEST_CASE("contacts survive a reboot") {
     fake::reset_all();
-    event_log_t events;
+    event_log_t  events;
     const peer_t peer(0x42);
     {
         node_t node(make_config(events, true));
         REQUIRE(node.init() == err_t::ERR_OK);
-        REQUIRE(node.add_contact(peer.id()) == err_t::ERR_OK);
+        REQUIRE(node.add_contact(peer.node_id()) == err_t::ERR_OK);
     }
 
     node_t rebooted(make_config(events, false));
     REQUIRE(rebooted.init() == err_t::ERR_OK);
 
-    CHECK(rebooted.is_contact_stored(peer.id()));
+    CHECK(rebooted.is_contact_stored(peer.node_id()));
 }
 
 TEST_CASE("init fails when the saved identity is damaged") {
@@ -176,7 +177,7 @@ TEST_CASE("init fails when the saved identity is damaged") {
     SUBCASE("handshake counter below the starting value") {
         fake::filesystem_t           filesystem;
         const std::array<uint8_t, 8> zero{};
-        filesystem.write(bh::types::file_t::CONFIG, zero, 0);
+        filesystem.write(bhop::types::file_t::CONFIG, zero, 0);
     }
 
     node_t node(make_config(events, false));
@@ -193,13 +194,13 @@ TEST_CASE("nothing works before init") {
     node_t       node(make_config(events));
     const peer_t peer(0x42);
 
-    CHECK(node.open(peer.id()) == err_t::ERR_INVALID_STATE);
-    CHECK(node.close(peer.id()) == err_t::ERR_INVALID_STATE);
-    CHECK(node.add_contact(peer.id()) == err_t::ERR_INVALID_STATE);
-    CHECK(node.delete_contact(peer.id()) == err_t::ERR_INVALID_STATE);
-    CHECK_FALSE(node.is_contact_stored(peer.id()));
+    CHECK(node.open(peer.node_id()) == err_t::ERR_INVALID_STATE);
+    CHECK(node.close(peer.node_id()) == err_t::ERR_INVALID_STATE);
+    CHECK(node.add_contact(peer.node_id()) == err_t::ERR_INVALID_STATE);
+    CHECK(node.delete_contact(peer.node_id()) == err_t::ERR_INVALID_STATE);
+    CHECK_FALSE(node.is_contact_stored(peer.node_id()));
 
-    const auto result = node.send(peer.id(), MESSAGE);
+    const auto result = node.send(peer.node_id(), MESSAGE);
     REQUIRE_FALSE(result.has_value());
     CHECK(result.error() == err_t::ERR_INVALID_STATE);
 
@@ -230,26 +231,26 @@ TEST_CASE("contacts") {
 
     SUBCASE("a new node has no contacts") {
         CHECK(node.get_num_contacts().value() == 0u);
-        CHECK_FALSE(node.is_contact_stored(peer.id()));
+        CHECK_FALSE(node.is_contact_stored(peer.node_id()));
     }
     SUBCASE("add") {
-        CHECK(node.add_contact(peer.id()) == err_t::ERR_OK);
-        CHECK(node.is_contact_stored(peer.id()));
+        CHECK(node.add_contact(peer.node_id()) == err_t::ERR_OK);
+        CHECK(node.is_contact_stored(peer.node_id()));
         CHECK(node.get_num_contacts().value() == 1u);
-        CHECK(node.add_contact(peer.id()) == err_t::ERR_CONTACT_ALREADY_EXISTS);
+        CHECK(node.add_contact(peer.node_id()) == err_t::ERR_CONTACT_ALREADY_EXISTS);
     }
     SUBCASE("delete") {
-        REQUIRE(node.add_contact(peer.id()) == err_t::ERR_OK);
-        CHECK(node.delete_contact(peer.id()) == err_t::ERR_OK);
-        CHECK_FALSE(node.is_contact_stored(peer.id()));
-        CHECK(node.delete_contact(peer.id()) == err_t::ERR_CONTACT_NOT_EXIST);
+        REQUIRE(node.add_contact(peer.node_id()) == err_t::ERR_OK);
+        CHECK(node.delete_contact(peer.node_id()) == err_t::ERR_OK);
+        CHECK_FALSE(node.is_contact_stored(peer.node_id()));
+        CHECK(node.delete_contact(peer.node_id()) == err_t::ERR_CONTACT_NOT_EXIST);
     }
     SUBCASE("the list has a maximum size") {
-        for (uint32_t i = 0; i < bh::config::MAX_CONTACTS; i++) {
+        for (uint32_t i = 0; i < bhop::config::MAX_CONTACTS; i++) {
             REQUIRE(node.add_contact(make_numbered_id(i)) == err_t::ERR_OK);
         }
-        CHECK(node.add_contact(peer.id()) == err_t::ERR_CONTACT_LIST_FULL);
-        CHECK(node.get_num_contacts().value() == bh::config::MAX_CONTACTS);
+        CHECK(node.add_contact(peer.node_id()) == err_t::ERR_CONTACT_LIST_FULL);
+        CHECK(node.get_num_contacts().value() == bhop::config::MAX_CONTACTS);
     }
 }
 
@@ -278,10 +279,10 @@ TEST_CASE("open, send and close only work with contacts") {
     REQUIRE(node.init() == err_t::ERR_OK);
     const peer_t stranger(0x42);
 
-    CHECK(node.open(stranger.id()) == err_t::ERR_CONTACT_NOT_EXIST);
-    CHECK(node.close(stranger.id()) == err_t::ERR_CONTACT_NOT_EXIST);
+    CHECK(node.open(stranger.node_id()) == err_t::ERR_CONTACT_NOT_EXIST);
+    CHECK(node.close(stranger.node_id()) == err_t::ERR_CONTACT_NOT_EXIST);
 
-    const auto result = node.send(stranger.id(), MESSAGE);
+    const auto result = node.send(stranger.node_id(), MESSAGE);
     REQUIRE_FALSE(result.has_value());
     CHECK(result.error() == err_t::ERR_CONTACT_NOT_EXIST);
 
@@ -294,9 +295,9 @@ TEST_CASE("open starts a handshake with a contact") {
     node_t      node(make_config(events));
     REQUIRE(node.init() == err_t::ERR_OK);
     const peer_t peer(0x42);
-    REQUIRE(node.add_contact(peer.id()) == err_t::ERR_OK);
+    REQUIRE(node.add_contact(peer.node_id()) == err_t::ERR_OK);
 
-    CHECK(node.open(peer.id()) == err_t::ERR_OK);
+    CHECK(node.open(peer.node_id()) == err_t::ERR_OK);
 
     REQUIRE(fake::transport_t::sent_count == 1u);
     const auto packet = helpers::sent_packet(0);
@@ -304,7 +305,7 @@ TEST_CASE("open starts a handshake with a contact") {
     CHECK(packet.bytes[off::FRAME_BYTE] == 0x11);
 
     SUBCASE("a second open reports that the session is pending") {
-        CHECK(node.open(peer.id()) == err_t::ERR_SESSION_PENDING);
+        CHECK(node.open(peer.node_id()) == err_t::ERR_SESSION_PENDING);
         CHECK(fake::transport_t::sent_count == 1u);
     }
 }
@@ -315,9 +316,9 @@ TEST_CASE("send to a contact without a session starts a handshake") {
     node_t      node(make_config(events));
     REQUIRE(node.init() == err_t::ERR_OK);
     const peer_t peer(0x42);
-    REQUIRE(node.add_contact(peer.id()) == err_t::ERR_OK);
+    REQUIRE(node.add_contact(peer.node_id()) == err_t::ERR_OK);
 
-    const auto result = node.send(peer.id(), MESSAGE);
+    const auto result = node.send(peer.node_id(), MESSAGE);
 
     REQUIRE_FALSE(result.has_value());
     CHECK(result.error() == err_t::ERR_SESSION_PENDING);
@@ -331,9 +332,9 @@ TEST_CASE("send refuses an empty message") {
     node_t      node(make_config(events));
     REQUIRE(node.init() == err_t::ERR_OK);
     const peer_t peer(0x42);
-    REQUIRE(node.add_contact(peer.id()) == err_t::ERR_OK);
+    REQUIRE(node.add_contact(peer.node_id()) == err_t::ERR_OK);
 
-    const auto result = node.send(peer.id(), std::span<const uint8_t>{});
+    const auto result = node.send(peer.node_id(), std::span<const uint8_t>{});
 
     REQUIRE_FALSE(result.has_value());
     CHECK(result.error() == err_t::ERR_INVALID_SIZE);
@@ -345,22 +346,22 @@ TEST_CASE("close") {
     node_t      node(make_config(events));
     REQUIRE(node.init() == err_t::ERR_OK);
     const peer_t peer(0x42);
-    REQUIRE(node.add_contact(peer.id()) == err_t::ERR_OK);
+    REQUIRE(node.add_contact(peer.node_id()) == err_t::ERR_OK);
 
     SUBCASE("without a session") {
-        CHECK(node.close(peer.id()) == err_t::ERR_SESSION_NOT_EXIST_WITH_PEER);
+        CHECK(node.close(peer.node_id()) == err_t::ERR_SESSION_NOT_EXIST_WITH_PEER);
     }
     SUBCASE("a pending session cannot be closed politely") {
-        REQUIRE(node.open(peer.id()) == err_t::ERR_OK);
-        CHECK(node.close(peer.id()) == err_t::ERR_SESSION_PENDING);
+        REQUIRE(node.open(peer.node_id()) == err_t::ERR_OK);
+        CHECK(node.close(peer.node_id()) == err_t::ERR_SESSION_PENDING);
         CHECK(events.count == 0u);
     }
     SUBCASE("a pending session can be dropped by force") {
-        REQUIRE(node.open(peer.id()) == err_t::ERR_OK);
-        CHECK(node.close(peer.id(), true) == err_t::ERR_OK);
+        REQUIRE(node.open(peer.node_id()) == err_t::ERR_OK);
+        CHECK(node.close(peer.node_id(), true) == err_t::ERR_OK);
 
-        REQUIRE(events.count_of(bh::active::event_t::SESSION_FAILED_TO_OPEN) == 1u);
-        CHECK(events.last_of(bh::active::event_t::SESSION_FAILED_TO_OPEN)->peer == peer.id());
+        REQUIRE(events.count_of(bhop::active::event_t::SESSION_FAILED_TO_OPEN) == 1u);
+        CHECK(events.last_of(bhop::active::event_t::SESSION_FAILED_TO_OPEN)->peer == peer.node_id());
     }
 }
 
@@ -370,13 +371,13 @@ TEST_CASE("deleting a contact drops its session") {
     node_t      node(make_config(events));
     REQUIRE(node.init() == err_t::ERR_OK);
     const peer_t peer(0x42);
-    REQUIRE(node.add_contact(peer.id()) == err_t::ERR_OK);
-    REQUIRE(node.open(peer.id()) == err_t::ERR_OK);
+    REQUIRE(node.add_contact(peer.node_id()) == err_t::ERR_OK);
+    REQUIRE(node.open(peer.node_id()) == err_t::ERR_OK);
 
-    CHECK(node.delete_contact(peer.id()) == err_t::ERR_OK);
+    CHECK(node.delete_contact(peer.node_id()) == err_t::ERR_OK);
 
-    CHECK(events.count_of(bh::active::event_t::SESSION_FAILED_TO_OPEN) == 1u);
-    CHECK_FALSE(node.is_contact_stored(peer.id()));
+    CHECK(events.count_of(bhop::active::event_t::SESSION_FAILED_TO_OPEN) == 1u);
+    CHECK_FALSE(node.is_contact_stored(peer.node_id()));
 }
 
 TEST_CASE("deinit drops every session") {
@@ -385,12 +386,12 @@ TEST_CASE("deinit drops every session") {
     node_t      node(make_config(events));
     REQUIRE(node.init() == err_t::ERR_OK);
     const peer_t peer(0x42);
-    REQUIRE(node.add_contact(peer.id()) == err_t::ERR_OK);
-    REQUIRE(node.open(peer.id()) == err_t::ERR_OK);
+    REQUIRE(node.add_contact(peer.node_id()) == err_t::ERR_OK);
+    REQUIRE(node.open(peer.node_id()) == err_t::ERR_OK);
 
     REQUIRE(node.deinit() == err_t::ERR_OK);
 
-    CHECK(events.count_of(bh::active::event_t::SESSION_FAILED_TO_OPEN) == 1u);
+    CHECK(events.count_of(bhop::active::event_t::SESSION_FAILED_TO_OPEN) == 1u);
     CHECK(fake::timers_t::count() == 0u);
 }
 
@@ -447,7 +448,7 @@ TEST_CASE("packets with a bad size are counted and not relayed") {
         fake::transport_t::inject(helpers::make_foreign_packet(0x05, 1, 1).span());
     }
     SUBCASE("larger than the MTU") {
-        const std::array<uint8_t, bh::config::TRANSPORT_MTU_BYTES + 1> too_big{0x05, 0x01};
+        const std::array<uint8_t, bhop::config::TRANSPORT_MTU_BYTES + 1> too_big{0x05, 0x01};
         fake::transport_t::inject(too_big);
     }
 
@@ -462,7 +463,7 @@ TEST_CASE("a handshake from a contact is answered and not relayed") {
     REQUIRE(node.init() == err_t::ERR_OK);
     const auto our_id = node.get_our_node_id().value();
     peer_t     peer(0x42);
-    REQUIRE(node.add_contact(peer.id()) == err_t::ERR_OK);
+    REQUIRE(node.add_contact(peer.node_id()) == err_t::ERR_OK);
 
     fake::transport_t::inject(peer.build_initiation(our_id, 1).span());
 
@@ -473,7 +474,7 @@ TEST_CASE("a handshake from a contact is answered and not relayed") {
     CHECK(node.get_debug_counter().value() == 0u);
 
     SUBCASE("the session is now pending: nothing can be sent on it yet") {
-        const auto result = node.send(peer.id(), MESSAGE);
+        const auto result = node.send(peer.node_id(), MESSAGE);
         REQUIRE_FALSE(result.has_value());
         CHECK(result.error() == err_t::ERR_SESSION_PENDING);
         CHECK(fake::transport_t::sent_count == 1u);
@@ -501,7 +502,7 @@ TEST_CASE("a handshake that fails its checks is relayed and counted") {
     REQUIRE(node.init() == err_t::ERR_OK);
     const auto our_id = node.get_our_node_id().value();
     peer_t     peer(0x42);
-    REQUIRE(node.add_contact(peer.id()) == err_t::ERR_OK);
+    REQUIRE(node.add_contact(peer.node_id()) == err_t::ERR_OK);
 
     auto packet = peer.build_initiation(our_id, 1);
     packet.bytes[off::HS_SIG_R] ^= 0xFF; // damage the signature
@@ -521,15 +522,16 @@ TEST_CASE("every public call takes and releases the mutex exactly once") {
     const auto our_id = node.get_our_node_id().value();
     peer_t     peer(0x42);
 
-    REQUIRE(node.add_contact(peer.id()) == err_t::ERR_OK);
-    REQUIRE(node.open(peer.id()) == err_t::ERR_OK);
-    (void)node.send(peer.id(), MESSAGE);
-    REQUIRE(node.close(peer.id(), true) == err_t::ERR_OK);
-    (void)node.is_contact_stored(peer.id());
+    REQUIRE(node.add_contact(peer.node_id()) == err_t::ERR_OK);
+    REQUIRE(node.open(peer.node_id()) == err_t::ERR_OK);
+
+    [[maybe_unused]] auto ret = node.send(peer.node_id(), MESSAGE);
+    REQUIRE(node.close(peer.node_id(), true) == err_t::ERR_OK);
+    (void)node.is_contact_stored(peer.node_id());
     (void)node.get_num_contacts();
     (void)node.get_debug_counter();
     fake::transport_t::inject(peer.build_initiation(our_id, 1).span());
-    REQUIRE(node.delete_contact(peer.id()) == err_t::ERR_OK);
+    REQUIRE(node.delete_contact(peer.node_id()) == err_t::ERR_OK);
 
     CHECK(fake::mutex_t::depth == 0u);
     // Taking a non recursive mutex twice would deadlock
