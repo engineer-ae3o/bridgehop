@@ -85,15 +85,15 @@ namespace fake {
     // rng: xorshift. Set use_fixed to make it return one byte value forever.
     //   fixed_byte = 0x00 -> relay delay at its minimum, fixed_byte = 0xFF -> relay delay at its maximum
     struct rng_t {
-        static constexpr bool     use_fixed   = false;
-        static constexpr uint8_t  fixed_byte  = 0xAE;
         static constexpr uint32_t state_begin = 0x12345678;
 
-        static inline uint32_t state = state_begin;
+        static inline bool     use_fixed  = false;
+        static inline uint8_t  fixed_byte = 0xAE;
+        static inline uint32_t state      = state_begin;
 
         static void get(std::span<uint8_t> bytes) {
             for (auto& byte : bytes) {
-                if constexpr (use_fixed) {
+                if (use_fixed) {
                     byte = fixed_byte;
                 } else {
                     state ^= state << 13;

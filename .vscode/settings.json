@@ -44,6 +44,9 @@
     "editor.formatOnSave": true,
     "clangd.path": "clangd",
     "clangd.arguments": [
+        "-j=4",
+        "--clang-tidy",
+        "--completion-style=detailed",
         "--background-index",
         "--query-driver=g*",
         "--compile-commands-dir=${workspaceFolder}/build/tests-debug/",

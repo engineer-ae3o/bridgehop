@@ -1,7 +1,20 @@
 cmake_minimum_required(VERSION 4.0)
 
 set(SRCS
-    src/runner.cpp
+    src/test_relay.cpp
+    src/test_timer.cpp
+    src/test_cache.cpp
+    src/test_types.cpp
+    src/test_mutex.cpp
+    src/test_packet.cpp
+    src/test_common.cpp
+    src/test_config.cpp
+    src/test_runner.cpp
+    src/test_platform.cpp
+    src/test_constants.cpp
+    src/test_rate_limit.cpp
+    src/test_filesystem.cpp
+    src/test_active_types.cpp
 )
 
 set(INC
