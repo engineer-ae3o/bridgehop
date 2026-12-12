@@ -9,12 +9,12 @@
 
 TEST_CASE("the lock takes the mutex when created and gives it back when destroyed") {
     fake::reset_all();
-    fake::mutex_t mutex;
 
     CHECK(fake::mutex_t::take_count == 0u);
     CHECK_FALSE(fake::mutex_t::is_locked());
 
     {
+        fake::mutex_t              mutex;
         bhop::utils::scoped_lock_t lock(mutex);
         CHECK(fake::mutex_t::take_count == 1u);
         CHECK(fake::mutex_t::give_count == 0u);
