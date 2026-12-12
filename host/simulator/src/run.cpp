@@ -3,7 +3,7 @@
 
 namespace simulator {
 
-    [[noreturn]] void test() {
+    [[noreturn]] void run() {
         while (true);
     }
 
