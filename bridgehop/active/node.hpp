@@ -249,7 +249,10 @@ namespace bhop::active {
 
         // Handles all timers and callback registration
         node_timer_t<mutex_t, timers_t, transport_t, true> m_node_timer{
-            m_config.mutex, m_config.timer, m_config.transport};
+            m_config.mutex,
+            m_config.timer,
+            m_config.transport,
+        };
 
         // Handles all events related to sessions
         session_t<transport_t,
