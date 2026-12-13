@@ -12,7 +12,6 @@
 // (and with it the transport/timer/filesystem objects) into the node. Call fake::reset_all()
 // at the top of every TEST_CASE.
 
-#define DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS
 #include "../doctest/doctest.hpp"
 
 #include "utils/types.hpp"
@@ -33,7 +32,7 @@ namespace fake {
     namespace detail {
 
         inline void feed(uint64_t& hash, std::span<const uint8_t> bytes) {
-            for (const uint8_t byte : bytes) {
+            for (uint8_t byte : bytes) {
                 hash ^= byte;
                 hash *= 0x100000001b3ULL;
             }
@@ -61,7 +60,6 @@ namespace fake {
 
     } // namespace detail
 
-
     // system: millisecond clock and secure wipe. Set `now` yourself to "move" time.
     struct system_t {
         using tick_type_t = uint32_t;
@@ -73,7 +71,10 @@ namespace fake {
         }
 
         static void secure_memset(std::span<uint8_t> bytes) {
-            explicit_bzero(bytes.data(), bytes.size());
+            volatile uint8_t* ptr = bytes.data();
+            for (std::size_t i = 0; i < bytes.size(); i++) {
+                ptr[i] = 0;
+            }
         }
 
         static void reset() {
@@ -81,34 +82,34 @@ namespace fake {
         }
     };
 
-
-    // rng: xorshift. Set use_fixed to make it return one byte value forever.
-    //   fixed_byte = 0x00 -> relay delay at its minimum, fixed_byte = 0xFF -> relay delay at its maximum
+    // rng: xorshift. Determininstic for a given seed
+    // fixed_byte = 0x00 -> relay delay at its minimum, fixed_byte = 0xFF -> relay delay at its maximum
     struct rng_t {
         static constexpr uint32_t state_begin = 0x12345678;
 
-        static inline bool     use_fixed  = false;
         static inline uint8_t  fixed_byte = 0xAE;
-        static inline uint32_t state      = state_begin;
+        static inline uint32_t seed       = state_begin;
+        static inline bool     use_fixed  = false;
 
         static void get(std::span<uint8_t> bytes) {
             for (auto& byte : bytes) {
                 if (use_fixed) {
                     byte = fixed_byte;
                 } else {
-                    state ^= state << 13;
-                    state ^= state >> 17;
-                    state ^= state << 5;
-                    byte = static_cast<uint8_t>(state >> 8);
+                    seed ^= seed << 13;
+                    seed ^= seed >> 17;
+                    seed ^= seed << 5;
+                    byte = static_cast<uint8_t>(seed >> 8);
                 }
             }
         }
 
         static void reset() {
-            state = state_begin;
+            seed       = state_begin;
+            fixed_byte = 0xAE;
+            use_fixed  = false;
         }
     };
-
 
     // sha256 + hkdf
     struct sha256_t {
@@ -130,7 +131,6 @@ namespace fake {
             }
         }
     };
-
 
     // x25519: public = private ^ 0xA5, shared = peer_public ^ my_public.
     // Symmetric, so both sides get the same secret. Equal public keys give an all zero secret.
@@ -160,7 +160,6 @@ namespace fake {
             return !all_zero;
         }
     };
-
 
     // ed25519: public = seed ^ 0x3C. The signature is a function of (public key, data).
     struct ed25519_t {
@@ -196,7 +195,6 @@ namespace fake {
             }
         }
     };
-
 
     // aes-128-ccm: xor keystream + a tag over (key, nonce, aad, plaintext). 8 byte tag.
     struct aes_t {
@@ -244,7 +242,6 @@ namespace fake {
         }
     };
 
-
     // NOLINTBEGIN(readability-convert-member-functions-to-static)
     // transport: records every transmitted packet. inject() acts like the radio receiving one.
     struct transport_record_t {
@@ -254,11 +251,10 @@ namespace fake {
 
     struct transport_t {
         using rx_callback_t = void (*)(void*, std::span<const uint8_t>);
-        using record_t      = transport_record_t;
 
         static constexpr uint32_t MAX_RECORDS = 64;
 
-        static inline std::array<record_t, MAX_RECORDS> sent{};
+        static inline std::array<transport_record_t, MAX_RECORDS> sent{};
 
         static inline uint32_t      sent_count     = 0;
         static inline rx_callback_t callback       = nullptr;
@@ -266,12 +262,14 @@ namespace fake {
         static inline bool          is_initialized = false;
 
         void init(rx_callback_t rx_callback, void* ctx) {
+            REQUIRE_FALSE(is_initialized);
             callback       = rx_callback;
             context        = ctx;
             is_initialized = true;
         }
 
         void deinit() {
+            REQUIRE(is_initialized);
             callback       = nullptr;
             context        = nullptr;
             is_initialized = false;
@@ -304,7 +302,6 @@ namespace fake {
         }
     };
 
-
     // timers: a pool of one shot timers. Nothing fires on its own. The test fires them.
     struct timer_entry_t {
         bool     active{};
@@ -327,10 +324,12 @@ namespace fake {
         static inline bool                            is_initialized  = false;
 
         void init() {
+            REQUIRE_FALSE(is_initialized);
             is_initialized = true;
         }
 
         void deinit() {
+            REQUIRE(is_initialized);
             for (auto& entry : entries) {
                 entry.active = false;
             }
@@ -422,7 +421,6 @@ namespace fake {
         }
     };
 
-
     // filesystem: two files in RAM. Contents survive deinit() so a "reboot" can be tested.
     struct filesystem_t {
         static constexpr std::size_t FILE_SIZE = 16uz * 1024;
@@ -459,7 +457,6 @@ namespace fake {
             write_count = 0;
         }
     };
-
 
     // mutex: counts takes and gives. depth/max_depth catch a library that takes it twice in a row.
     struct mutex_t {
@@ -504,8 +501,7 @@ namespace fake {
     };
     // NOLINTEND(readability-convert-member-functions-to-static)
 
-
-    // Call at the top of every TEST_CASE
+    // To be called at the top of every TEST_CASE
     inline void reset_all() {
         system_t::reset();
         rng_t::reset();
@@ -515,7 +511,6 @@ namespace fake {
         filesystem_t::reset();
         mutex_t::reset();
     }
-
 
     // If one of these fails, the fake is wrong, not the library
     static_assert(bhop::platform::transport<transport_t>);

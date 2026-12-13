@@ -15,7 +15,7 @@ set(SRCS
     src/test_constants.cpp
     src/test_rate_limit.cpp
     src/test_filesystem.cpp
-    # src/test_active_node.cpp
+    src/test_active_node.cpp
     src/test_active_types.cpp
     src/test_passive_node.cpp
 )

@@ -64,8 +64,6 @@ add_compile_options(
 
 # Common to GCC and Clang, C++ only
 bh_flags(CXX "GNU;Clang"
-    -fno-exceptions
-    -fno-rtti
     -Wold-style-cast
     -Wnon-virtual-dtor
     -Woverloaded-virtual
