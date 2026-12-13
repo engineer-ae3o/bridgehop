@@ -1,7 +1,7 @@
 // Tests for utils/relay.hpp
 //   get_packet_id, drop_or_cache_packet, relay_packet
 
-#include "test_platform.hpp"
+#include "platform.hpp"
 
 #include "utils/relay.hpp"
 
@@ -138,7 +138,7 @@ TEST_CASE("relay_packet drops a packet whose hop count is 0") {
 
     bhop::utils::relay_packet<fake::sha256_t, fake::rng_t>(packet, fixture.node_timer, fixture.cache, fixture.salt);
 
-    CHECK(fake::timers_t::count() == 0u);
+    CHECK(fake::timers_t::count == 0u);
 }
 
 TEST_CASE("relay_packet ignores the reserved bits when checking the hop count") {
@@ -148,7 +148,7 @@ TEST_CASE("relay_packet ignores the reserved bits when checking the hop count") 
 
     bhop::utils::relay_packet<fake::sha256_t, fake::rng_t>(packet, fixture.node_timer, fixture.cache, fixture.salt);
 
-    CHECK(fake::timers_t::count() == 0u);
+    CHECK(fake::timers_t::count == 0u);
 }
 
 TEST_CASE("relay_packet sends the packet later with the hop count lowered by one") {
@@ -159,7 +159,7 @@ TEST_CASE("relay_packet sends the packet later with the hop count lowered by one
     bhop::utils::relay_packet<fake::sha256_t, fake::rng_t>(packet, fixture.node_timer, fixture.cache, fixture.salt);
 
     // Nothing is sent until the delay is over
-    CHECK(fake::timers_t::count() == 1u);
+    CHECK(fake::timers_t::count == 1u);
     CHECK(fake::transport_t::sent_count == 0u);
 
     fake::timers_t::fire_all();
@@ -210,7 +210,7 @@ TEST_CASE("when no timer is free the packet is removed from the cache and droppe
             packet, fixture.cache, fixture.debug_counter, fixture.salt));
         bhop::utils::relay_packet<fake::sha256_t, fake::rng_t>(packet, fixture.node_timer, fixture.cache, fixture.salt);
     }
-    REQUIRE(fake::timers_t::count() == bhop::config::MAX_PENDING_PACKETS_TO_RELAY);
+    REQUIRE(fake::timers_t::count == bhop::config::MAX_PENDING_PACKETS_TO_RELAY);
 
     // One more
     const auto extra    = make_packet(0x05, 100);
@@ -221,6 +221,6 @@ TEST_CASE("when no timer is free the packet is removed from the cache and droppe
 
     bhop::utils::relay_packet<fake::sha256_t, fake::rng_t>(extra, fixture.node_timer, fixture.cache, fixture.salt);
 
-    CHECK(fake::timers_t::count() == bhop::config::MAX_PENDING_PACKETS_TO_RELAY);
+    CHECK(fake::timers_t::count == bhop::config::MAX_PENDING_PACKETS_TO_RELAY);
     CHECK_FALSE(fixture.cache.is_packet_present(extra_id));
 }

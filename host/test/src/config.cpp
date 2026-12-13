@@ -3,7 +3,7 @@
 // The first test pins the defaults from the spec. If you deliberately retune a value in config.hpp,
 // update the number here. The rest check relationships that must hold for ANY valid config.
 
-#include "test_platform.hpp"
+#include "platform.hpp"
 
 #include "utils/config.hpp"
 

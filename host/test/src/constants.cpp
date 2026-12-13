@@ -1,7 +1,7 @@
 // Tests for utils/constants.hpp
 // Every number here comes from PROTOCOL_SPEC.md. If one of these fails, either the constant or the spec is wrong.
 
-#include "test_platform.hpp"
+#include "platform.hpp"
 
 #include "utils/constants.hpp"
 

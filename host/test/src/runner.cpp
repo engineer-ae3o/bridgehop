@@ -202,7 +202,7 @@ namespace test {
     static_assert(bhop::platform::system<stateless_t>);
 
     [[nodiscard]] int runner(int argc, char** argv) {
-        // Do nothing for now. Just a check to make sure everything compiles fine.
+        // Get the sizes of each node
         {
             active_node_t<stateful_t, stateful_t, stateful_t, stateful_t> node({});
             (void)node.init();

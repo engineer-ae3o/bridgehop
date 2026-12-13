@@ -1,6 +1,6 @@
 // Tests for utils/common.hpp
 
-#include "test_platform.hpp"
+#include "platform.hpp"
 
 #include "utils/common.hpp"
 

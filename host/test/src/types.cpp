@@ -2,7 +2,7 @@
 // The layout tests check that the packed structs put every byte where the spec says,
 // because these structs are what gets signed, hashed and fed into AES.
 
-#include "test_platform.hpp"
+#include "platform.hpp"
 
 #include "utils/types.hpp"
 #include "utils/common.hpp"

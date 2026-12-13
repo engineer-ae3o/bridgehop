@@ -1,6 +1,6 @@
 // Tests for active/rate_limit.hpp (handshake rate limit table)
 
-#include "test_platform.hpp"
+#include "platform.hpp"
 
 #include "active/rate_limit.hpp"
 

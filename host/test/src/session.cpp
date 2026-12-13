@@ -10,8 +10,8 @@
 // NOTE: several behaviours below (data, ack and close handling, all timeouts) are still TODO in session.hpp.
 // These tests follow the spec for what the finished code has to do.
 
-#include "test_platform.hpp"
-#include "test_helpers.hpp"
+#include "platform.hpp"
+#include "helpers.hpp"
 
 #include "active/session.hpp"
 
@@ -184,7 +184,7 @@ TEST_CASE("open sends a signed handshake initiation and leaves the session pendi
         CHECK(fixture.cache.is_packet_present(packet_id));
     }
     SUBCASE("a timer is running for the session") {
-        CHECK(fake::timers_t::count() == 1u);
+        CHECK(fake::timers_t::count == 1u);
     }
     SUBCASE("a second open reports pending and sends nothing") {
         CHECK(fixture.sessions.open(peer.node_id()) == err_t::ERR_SESSION_PENDING);

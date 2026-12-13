@@ -1,6 +1,6 @@
 // Tests for utils/cache.hpp (dedupe cache)
 
-#include "test_platform.hpp"
+#include "platform.hpp"
 
 #include "utils/cache.hpp"
 

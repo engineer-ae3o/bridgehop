@@ -6,7 +6,7 @@
 // and uses the fake crypto directly. It does not use the library's session code, so a bug in the
 // library's packet building cannot hide behind the same bug in the test.
 
-#include "test_platform.hpp"
+#include "platform.hpp"
 
 #include "utils/types.hpp"
 #include "active/types.hpp"

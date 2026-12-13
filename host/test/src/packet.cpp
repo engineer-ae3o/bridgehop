@@ -2,7 +2,7 @@
 // Every packet below is filled with its own byte index (packet[i] == i), so a field that
 // starts at offset 0x12 must read back 0x12. That checks the layout against spec section 5.
 
-#include "test_platform.hpp"
+#include "platform.hpp"
 
 #include "utils/packet.hpp"
 

@@ -1,6 +1,6 @@
 // Tests for utils/timer.hpp (node_timer_t)
 
-#include "test_platform.hpp"
+#include "platform.hpp"
 
 #include "utils/timer.hpp"
 
@@ -48,7 +48,7 @@ TEST_CASE("relay_pending_packet sends a copy, with the hop count lowered, when t
     auto              packet = make_packet(0xA5); // reserved bits 0xA, hop count 5
 
     REQUIRE(fixture.node_timer.relay_pending_packet(packet, 1234));
-    CHECK(fake::timers_t::count() == 1u);
+    CHECK(fake::timers_t::count == 1u);
     CHECK(fake::timers_t::last_timeout_ms == 1234u);
     CHECK(fake::transport_t::sent_count == 0u);
 
@@ -86,7 +86,7 @@ TEST_CASE("the timer slot is free again after the packet was sent") {
 
     fake::timers_t::fire_all();
 
-    CHECK(fake::timers_t::count() == 0u);
+    CHECK(fake::timers_t::count == 0u);
 }
 
 TEST_CASE("relay_pending_packet rejects packets with a bad size") {
@@ -137,7 +137,7 @@ TEST_CASE("cancel_all stops every pending relay") {
 
     fixture.node_timer.cancel_all();
 
-    CHECK(fake::timers_t::count() == 0u);
+    CHECK(fake::timers_t::count == 0u);
     fake::timers_t::fire_all();
     CHECK(fake::transport_t::sent_count == 0u);
 }
@@ -147,9 +147,9 @@ TEST_CASE("destroying the node timer cancels pending relays") {
     {
         passive_fixture_t fixture;
         REQUIRE(fixture.node_timer.relay_pending_packet(make_packet(0x05), 10));
-        REQUIRE(fake::timers_t::count() == 1u);
+        REQUIRE(fake::timers_t::count == 1u);
     }
-    CHECK(fake::timers_t::count() == 0u);
+    CHECK(fake::timers_t::count == 0u);
 }
 
 TEST_CASE("start_session_timer starts a timer for a session") {
@@ -177,7 +177,7 @@ TEST_CASE("starting a session timer again replaces the previous one") {
 
     CHECK_FALSE(fake::timers_t::is_active(first));
     CHECK(fake::timers_t::is_active(second));
-    CHECK(fake::timers_t::count() == 1u);
+    CHECK(fake::timers_t::count == 1u);
 }
 
 TEST_CASE("sessions have independent timers") {
@@ -187,7 +187,7 @@ TEST_CASE("sessions have independent timers") {
 
     const auto timer_0 = fixture.node_timer.start_session_timer(0, count_callback, &fired, 500);
     const auto timer_1 = fixture.node_timer.start_session_timer(1, count_callback, &fired, 500);
-    REQUIRE(fake::timers_t::count() == 2u);
+    REQUIRE(fake::timers_t::count == 2u);
 
     fixture.node_timer.end_session_timer(0);
 
@@ -201,7 +201,7 @@ TEST_CASE("end_session_timer on a session without a timer does nothing") {
 
     fixture.node_timer.end_session_timer(3);
 
-    CHECK(fake::timers_t::count() == 0u);
+    CHECK(fake::timers_t::count == 0u);
 }
 
 TEST_CASE("free_session_timer_handle forgets the handle without cancelling the timer") {
@@ -227,9 +227,9 @@ TEST_CASE("cancel_all on an active node stops session timers and pending relays"
     (void)fixture.node_timer.start_session_timer(0, count_callback, &fired, 500);
     (void)fixture.node_timer.start_session_timer(1, count_callback, &fired, 500);
     REQUIRE(fixture.node_timer.relay_pending_packet(make_packet(0x05), 10));
-    REQUIRE(fake::timers_t::count() == 3u);
+    REQUIRE(fake::timers_t::count == 3u);
 
     fixture.node_timer.cancel_all();
 
-    CHECK(fake::timers_t::count() == 0u);
+    CHECK(fake::timers_t::count == 0u);
 }

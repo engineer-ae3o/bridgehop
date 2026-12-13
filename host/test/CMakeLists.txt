@@ -1,23 +1,23 @@
 cmake_minimum_required(VERSION 4.0)
 
 set(SRCS
-    src/test_relay.cpp
-    src/test_timer.cpp
-    src/test_cache.cpp
-    src/test_types.cpp
-    src/test_mutex.cpp
-    src/test_packet.cpp
-    src/test_common.cpp
-    src/test_config.cpp
-    src/test_runner.cpp
-    # src/test_session.cpp
-    src/test_platform.cpp
-    src/test_constants.cpp
-    src/test_rate_limit.cpp
-    src/test_filesystem.cpp
-    src/test_active_node.cpp
-    src/test_active_types.cpp
-    src/test_passive_node.cpp
+    src/relay.cpp
+    src/timer.cpp
+    src/cache.cpp
+    src/types.cpp
+    src/mutex.cpp
+    src/packet.cpp
+    src/common.cpp
+    src/config.cpp
+    src/runner.cpp
+    # src/session.cpp
+    src/platform.cpp
+    src/constants.cpp
+    src/rate_limit.cpp
+    src/filesystem.cpp
+    src/active_node.cpp
+    src/active_types.cpp
+    src/passive_node.cpp
 )
 
 set(INC

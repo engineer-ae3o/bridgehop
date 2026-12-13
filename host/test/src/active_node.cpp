@@ -2,8 +2,8 @@
 // The node owns the lifecycle (init, identity, contacts) and the locking, and forwards the rest to the session code.
 // Session behaviour itself is tested in test_session.cpp. Here we only check what the node adds on top.
 
-#include "test_platform.hpp"
-#include "test_helpers.hpp"
+#include "platform.hpp"
+#include "helpers.hpp"
 
 #include "active/node.hpp"
 
@@ -392,10 +392,10 @@ TEST_CASE("deinit drops every session") {
     REQUIRE(node.deinit() == err_t::ERR_OK);
 
     CHECK(events.count_of(bhop::active::event_t::SESSION_FAILED_TO_OPEN) == 1u);
-    CHECK(fake::timers_t::count() == 0u);
+    CHECK(fake::timers_t::count == 0u);
 }
 
-// ---- packet reception ----
+// packet reception
 
 TEST_CASE("a packet for someone else is relayed") {
     fake::reset_all();
@@ -406,7 +406,7 @@ TEST_CASE("a packet for someone else is relayed") {
 
     fake::transport_t::inject(packet.span());
 
-    CHECK(fake::timers_t::count() == 1u);
+    CHECK(fake::timers_t::count == 1u);
     fake::timers_t::fire_all();
     REQUIRE(fake::transport_t::sent_count == 1u);
     const auto sent = helpers::sent_packet(0);
@@ -423,7 +423,7 @@ TEST_CASE("a packet that was already heard is dropped") {
     fake::transport_t::inject(helpers::make_foreign_packet(0x05, 1).span());
     fake::transport_t::inject(helpers::make_foreign_packet(0x05, 1).span());
 
-    CHECK(fake::timers_t::count() == 1u);
+    CHECK(fake::timers_t::count == 1u);
     CHECK(node.get_debug_counter().value() == 1u);
 }
 
@@ -435,7 +435,7 @@ TEST_CASE("a packet with a hop count of 0 is not relayed") {
 
     fake::transport_t::inject(helpers::make_foreign_packet(0x00, 1).span());
 
-    CHECK(fake::timers_t::count() == 0u);
+    CHECK(fake::timers_t::count == 0u);
 }
 
 TEST_CASE("packets with a bad size are counted and not relayed") {
@@ -452,7 +452,7 @@ TEST_CASE("packets with a bad size are counted and not relayed") {
         fake::transport_t::inject(too_big);
     }
 
-    CHECK(fake::timers_t::count() == 0u);
+    CHECK(fake::timers_t::count == 0u);
     CHECK(node.get_debug_counter().value() == 1u);
 }
 
@@ -492,7 +492,7 @@ TEST_CASE("a handshake from someone who is not a contact is relayed") {
     fake::transport_t::inject(stranger.build_initiation(our_id, 1).span());
 
     CHECK(fake::transport_t::sent_count == 0u);
-    CHECK(fake::timers_t::count() == 1u);
+    CHECK(fake::timers_t::count == 1u);
 }
 
 TEST_CASE("a handshake that fails its checks is relayed and counted") {
@@ -510,7 +510,7 @@ TEST_CASE("a handshake that fails its checks is relayed and counted") {
     fake::transport_t::inject(packet.span());
 
     CHECK(fake::transport_t::sent_count == 0u);
-    CHECK(fake::timers_t::count() == 1u);
+    CHECK(fake::timers_t::count == 1u);
     CHECK(node.get_debug_counter().value() == 1u);
 }
 

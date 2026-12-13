@@ -1,8 +1,8 @@
 // Tests for passive/node.hpp
 // A passive node has no identity. All it does is drop repeats and relay everything else.
 
-#include "test_platform.hpp"
-#include "test_helpers.hpp"
+#include "platform.hpp"
+#include "helpers.hpp"
 
 #include "passive/node.hpp"
 
@@ -90,7 +90,7 @@ TEST_CASE("a new packet is relayed after a delay with its hop count lowered") {
 
     fake::transport_t::inject(packet.span());
 
-    CHECK(fake::timers_t::count() == 1u);
+    CHECK(fake::timers_t::count == 1u);
     CHECK(fake::transport_t::sent_count == 0u);
 
     fake::timers_t::fire_all();
@@ -121,7 +121,7 @@ TEST_CASE("a packet with a hop count of 0 is not relayed") {
 
     fake::transport_t::inject(make_foreign_packet(0x00, 1).span());
 
-    CHECK(fake::timers_t::count() == 0u);
+    CHECK(fake::timers_t::count == 0u);
 }
 
 TEST_CASE("a packet that was already heard is dropped") {
@@ -132,7 +132,7 @@ TEST_CASE("a packet that was already heard is dropped") {
     fake::transport_t::inject(make_foreign_packet(HOP_5, 1).span());
     fake::transport_t::inject(make_foreign_packet(HOP_5, 1).span());
 
-    CHECK(fake::timers_t::count() == 1u);
+    CHECK(fake::timers_t::count == 1u);
     CHECK(node.get_debug_counter().value() == 1u);
 }
 
@@ -144,7 +144,7 @@ TEST_CASE("the same packet with a different hop count is a repeat") {
     fake::transport_t::inject(make_foreign_packet(0x09, 1).span());
     fake::transport_t::inject(make_foreign_packet(0x03, 1).span());
 
-    CHECK(fake::timers_t::count() == 1u);
+    CHECK(fake::timers_t::count == 1u);
 }
 
 TEST_CASE("different packets are all relayed") {
@@ -155,7 +155,7 @@ TEST_CASE("different packets are all relayed") {
     fake::transport_t::inject(make_foreign_packet(HOP_5, 1).span());
     fake::transport_t::inject(make_foreign_packet(HOP_5, 2).span());
 
-    CHECK(fake::timers_t::count() == 2u);
+    CHECK(fake::timers_t::count == 2u);
 }
 
 TEST_CASE("a repeat is relayed again once the cache entry has expired") {
@@ -167,7 +167,7 @@ TEST_CASE("a repeat is relayed again once the cache entry has expired") {
     fake::system_t::now += bhop::config::DEDUPE_CACHE_ENTRY_TIMEOUT_MS;
     fake::transport_t::inject(make_foreign_packet(HOP_5, 1).span());
 
-    CHECK(fake::timers_t::count() == 2u);
+    CHECK(fake::timers_t::count == 2u);
 }
 
 TEST_CASE("packets with a bad size are counted and not relayed") {
@@ -183,7 +183,7 @@ TEST_CASE("packets with a bad size are counted and not relayed") {
         fake::transport_t::inject(too_big);
     }
 
-    CHECK(fake::timers_t::count() == 0u);
+    CHECK(fake::timers_t::count == 0u);
     CHECK(node.get_debug_counter().value() == 1u);
 }
 
@@ -194,7 +194,7 @@ TEST_CASE("a 2 byte packet is relayed") {
 
     fake::transport_t::inject(make_foreign_packet(HOP_5, 1, 2).span());
 
-    CHECK(fake::timers_t::count() == 1u);
+    CHECK(fake::timers_t::count == 1u);
 }
 
 TEST_CASE("when every relay slot is busy the packet is dropped and can be relayed later") {
@@ -205,17 +205,17 @@ TEST_CASE("when every relay slot is busy the packet is dropped and can be relaye
     for (uint32_t i = 0; i < bhop::config::MAX_PENDING_PACKETS_TO_RELAY; i++) {
         fake::transport_t::inject(make_foreign_packet(HOP_5, static_cast<uint8_t>(i)).span());
     }
-    REQUIRE(fake::timers_t::count() == bhop::config::MAX_PENDING_PACKETS_TO_RELAY);
+    REQUIRE(fake::timers_t::count == bhop::config::MAX_PENDING_PACKETS_TO_RELAY);
 
     // No slot left: this one is dropped
     const auto extra = make_foreign_packet(HOP_5, 100);
     fake::transport_t::inject(extra.span());
-    CHECK(fake::timers_t::count() == bhop::config::MAX_PENDING_PACKETS_TO_RELAY);
+    CHECK(fake::timers_t::count == bhop::config::MAX_PENDING_PACKETS_TO_RELAY);
 
     // The node must have forgotten it, so hearing it again after a slot frees up relays it
     REQUIRE(fake::timers_t::fire_first());
     fake::transport_t::inject(extra.span());
-    CHECK(fake::timers_t::count() == bhop::config::MAX_PENDING_PACKETS_TO_RELAY);
+    CHECK(fake::timers_t::count == bhop::config::MAX_PENDING_PACKETS_TO_RELAY);
     CHECK(fake::transport_t::sent_count == 1u);
 }
 
@@ -224,11 +224,11 @@ TEST_CASE("deinit cancels pending relays") {
     node_t node(config_t{});
     REQUIRE(node.init() == err_t::ERR_OK);
     fake::transport_t::inject(make_foreign_packet(HOP_5, 1).span());
-    REQUIRE(fake::timers_t::count() == 1u);
+    REQUIRE(fake::timers_t::count == 1u);
 
     REQUIRE(node.deinit() == err_t::ERR_OK);
 
-    CHECK(fake::timers_t::count() == 0u);
+    CHECK(fake::timers_t::count == 0u);
     CHECK(fake::transport_t::sent_count == 0u);
 }
 

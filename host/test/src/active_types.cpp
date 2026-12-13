@@ -1,8 +1,8 @@
 // Tests for active/types.hpp
 // The structs here are written to flash, so their sizes and field order are part of the on-flash format.
 
-#include "test_platform.hpp"
-#include "test_helpers.hpp"
+#include "platform.hpp"
+#include "helpers.hpp"
 
 #include "active/types.hpp"
 

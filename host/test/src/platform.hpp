@@ -21,6 +21,7 @@
 
 #include <span>
 #include <array>
+#include <utility>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -319,9 +320,10 @@ namespace fake {
         static constexpr uint32_t MAX_TIMERS = 64;
 
         static inline std::array<entry_t, MAX_TIMERS> entries{};
-        static inline timer_handle_t                  next_handle     = 1;
-        static inline uint32_t                        last_timeout_ms = 0;
-        static inline bool                            is_initialized  = false;
+
+        static inline uint32_t count           = 0;
+        static inline uint32_t last_timeout_ms = 0;
+        static inline bool     is_initialized  = false;
 
         void init() {
             REQUIRE_FALSE(is_initialized);
@@ -330,24 +332,23 @@ namespace fake {
 
         void deinit() {
             REQUIRE(is_initialized);
-            for (auto& entry : entries) {
-                entry.active = false;
-            }
+            entries.fill({});
             is_initialized = false;
         }
 
         timer_handle_t create_start_timer(callback_t callback, void* ctx, uint32_t timeout_ms) {
-            for (auto& entry : entries) {
-                if (!entry.active) {
-                    entry = {
+            for (uint32_t i = 0; i < entries.size(); i++) {
+                if (!entries[i].active) {
+                    entries[i] = {
                         .active     = true,
-                        .handle     = next_handle++,
+                        .handle     = i,
                         .timeout_ms = timeout_ms,
                         .callback   = callback,
                         .ctx        = ctx,
                     };
                     last_timeout_ms = timeout_ms;
-                    return entry.handle;
+                    count++;
+                    return i;
                 }
             }
             FAIL("fake timer pool is full");
@@ -355,41 +356,24 @@ namespace fake {
         }
 
         void delete_timer(timer_handle_t handle) {
-            for (auto& entry : entries) {
-                if (entry.active && entry.handle == handle) {
-                    entry.active = false;
-                    return;
-                }
-            }
+            REQUIRE(entries[handle].active);
+            entries[handle].active = false;
+            count--;
         }
 
         // Test side helpers
-        static uint32_t count() {
-            uint32_t total = 0;
-            for (const auto& entry : entries) {
-                if (entry.active) {
-                    total++;
-                }
-            }
-            return total;
-        }
-
         static bool is_active(timer_handle_t handle) {
-            return std::ranges::any_of(entries, [handle](auto entry) {
-                return entry.active && entry.handle == handle;
-            });
+            return entries[handle].active;
         }
 
-        // Fires one timer. A one shot timer is gone by the time its callback runs.
         static bool fire(timer_handle_t handle) {
-            for (auto& entry : entries) {
-                if (entry.active && entry.handle == handle) {
-                    const callback_t callback = entry.callback;
-                    void*            ctx      = entry.ctx;
-                    entry.active              = false;
-                    callback(ctx, handle);
-                    return true;
-                }
+            if (entries[handle].active) {
+                callback_t callback    = entries[handle].callback;
+                void*      ctx         = entries[handle].ctx;
+                entries[handle].active = false;
+                count--;
+                callback(ctx, handle);
+                return true;
             }
             return false;
         }
@@ -412,10 +396,8 @@ namespace fake {
         }
 
         static void reset() {
-            for (auto& entry : entries) {
-                entry = entry_t{};
-            }
-            next_handle     = 1;
+            entries         = {};
+            count           = 0;
             last_timeout_ms = 0;
             is_initialized  = false;
         }
@@ -426,7 +408,8 @@ namespace fake {
         static constexpr std::size_t FILE_SIZE = 16uz * 1024;
 
         static inline std::array<std::array<uint8_t, FILE_SIZE>, 2> files{};
-        static inline uint32_t                                      write_count = 0;
+
+        static inline uint32_t write_count = 0;
 
         void init() {
         }
@@ -436,24 +419,22 @@ namespace fake {
 
         void read(bhop::types::file_t file, std::span<uint8_t> data, uint32_t offset) {
             REQUIRE((offset + data.size()) <= FILE_SIZE);
-            std::memcpy(data.data(), files[static_cast<std::size_t>(file)].data() + offset, data.size());
+            std::memcpy(data.data(), files[std::to_underlying(file)].data() + offset, data.size());
         }
 
         void write(bhop::types::file_t file, std::span<const uint8_t> data, uint32_t offset) {
             REQUIRE((offset + data.size()) <= FILE_SIZE);
-            std::memcpy(files[static_cast<std::size_t>(file)].data() + offset, data.data(), data.size());
+            std::memcpy(files[std::to_underlying(file)].data() + offset, data.data(), data.size());
             write_count++;
         }
 
         // Test side helpers
-        static std::span<const uint8_t> contents(bhop::types::file_t file) {
-            return files[static_cast<std::size_t>(file)];
+        static std::span<const uint8_t, FILE_SIZE> contents(bhop::types::file_t file) {
+            return files[std::to_underlying(file)];
         }
 
         static void reset() {
-            for (auto& file : files) {
-                file.fill(0);
-            }
+            files.fill({});
             write_count = 0;
         }
     };

@@ -2,7 +2,7 @@
 // The concepts are the contract between the library and a port. These tests check that a good
 // port is accepted and that a port with a missing or wrong piece is rejected.
 
-#include "test_platform.hpp"
+#include "platform.hpp"
 
 #include <cstdint>
 #include <span>

@@ -1,6 +1,6 @@
 // Tests for utils/mutex.hpp (scoped_lock_t)
 
-#include "test_platform.hpp"
+#include "platform.hpp"
 
 #include "utils/mutex.hpp"
 

@@ -1,6 +1,6 @@
 // Tests for active/filesystem.hpp (file_storage_t, the contacts file)
 
-#include "test_platform.hpp"
+#include "platform.hpp"
 
 #include "active/filesystem.hpp"
 
