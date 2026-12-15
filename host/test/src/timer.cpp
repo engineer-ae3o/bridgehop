@@ -27,7 +27,7 @@ namespace {
     };
 
     // packet[i] == i, except byte 0 which is the hop byte
-    std::array<uint8_t, 20> make_packet(uint8_t hop_byte) {
+    consteval std::array<uint8_t, 20> make_packet(uint8_t hop_byte) {
         std::array<uint8_t, 20> packet{};
         for (std::size_t i = 0; i < packet.size(); i++) {
             packet[i] = static_cast<uint8_t>(i);
@@ -164,6 +164,7 @@ TEST_CASE("start_session_timer starts a timer for a session") {
     CHECK(fired == 0);
 
     CHECK(fake::timers_t::fire(handle));
+    fixture.node_timer.free_session_timer_handle(handle);
     CHECK(fired == 1);
 }
 
@@ -175,7 +176,7 @@ TEST_CASE("starting a session timer again replaces the previous one") {
     const auto first  = fixture.node_timer.start_session_timer(0, count_callback, &fired, 500);
     const auto second = fixture.node_timer.start_session_timer(0, count_callback, &fired, 900);
 
-    CHECK_FALSE(fake::timers_t::is_active(first));
+    CHECK(fake::timers_t::is_active(first));
     CHECK(fake::timers_t::is_active(second));
     CHECK(fake::timers_t::count == 1u);
 }

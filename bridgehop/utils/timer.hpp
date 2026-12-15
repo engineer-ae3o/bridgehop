@@ -7,10 +7,8 @@
 #include "utils/mutex.hpp"
 #include "utils/types.hpp"
 
-#include <new>
 #include <span>
 #include <array>
-#include <memory>
 #include <variant>
 #include <cstring>
 #include <cstddef>
@@ -86,7 +84,7 @@ namespace bhop {
         // Ends any previously pending timers for the session before registering the new requested one
         [[nodiscard]] timer_handle_t
         start_session_timer(types::sid_t sid, callback_type_t callback, void* ctx, uint32_t timeout_ms)
-            requires is_active_node
+            requires(is_active_node)
         {
             end_session_timer(sid);
             m_session_timers[sid] = m_timer.create_start_timer(callback, ctx, timeout_ms);
@@ -95,7 +93,7 @@ namespace bhop {
 
         // Ends any previously pending timers for the session
         void end_session_timer(types::sid_t sid)
-            requires is_active_node
+            requires(is_active_node)
         {
             auto& session_timer = m_session_timers[sid];
             if (session_timer.has_value()) {
@@ -104,10 +102,10 @@ namespace bhop {
             }
         }
 
-        // Sets a session timer handle to null. Should only be called when the timer fires
+        // Sets a session timer handle to null. Should be called when the timer fires
         // (since its resources are freed by the application without our knowledge)
         void free_session_timer_handle(types::sid_t sid)
-            requires is_active_node
+            requires(is_active_node)
         {
             m_session_timers[sid] = std::nullopt;
         }
