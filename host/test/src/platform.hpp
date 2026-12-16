@@ -133,7 +133,7 @@ namespace fake {
         }
     };
 
-    // x25519: public = private ^ 0xA5, shared = peer_public ^ my_public.
+    // x25519: public = private ^ 0xA5, shared = peer_public_key ^ my_private_key ^ 0xA5.
     // Symmetric, so both sides get the same secret. Equal public keys give an all zero secret.
     struct x25519_t {
         static inline bool force_all_zero_secret = false;
@@ -150,9 +150,10 @@ namespace fake {
                                       bhop::types::x25519_key_t&       secret) {
             bool all_zero = true;
             for (std::size_t i = 0; i < secret.size(); i++) {
-                secret[i] = static_cast<uint8_t>(peer_pub[i] ^ my_priv[i] ^ 0xA5);
+                secret[i] = peer_pub[i] ^ my_priv[i] ^ 0xA5U;
                 if (force_all_zero_secret) {
                     secret[i] = 0;
+                    continue;
                 }
                 if (secret[i] != 0) {
                     all_zero = false;
@@ -203,21 +204,21 @@ namespace fake {
                             const bhop::types::aes_nonce_t&    nonce,
                             const bhop::types::aes_aad_data_t& aad,
                             bhop::types::aes_auth_tag_t&       tag,
-                            std::span<const uint8_t>           input,
-                            std::span<uint8_t>                 output) {
-            apply_keystream(key, nonce, input, output);
-            make_tag(key, nonce, aad, input, tag);
+                            std::span<const uint8_t>           plaintext,
+                            std::span<uint8_t>                 ciphertext) {
+            apply_keystream(key, nonce, plaintext, ciphertext);
+            make_tag(key, nonce, aad, plaintext, tag);
         }
 
         static bool decrypt(const bhop::types::aes_key_t&      key,
                             const bhop::types::aes_nonce_t&    nonce,
                             const bhop::types::aes_aad_data_t& aad,
                             const bhop::types::aes_auth_tag_t& tag,
-                            std::span<uint8_t>                 output,
-                            std::span<const uint8_t>           input) {
-            apply_keystream(key, nonce, input, output);
-            bhop::types::aes_auth_tag_t expected{};
-            make_tag(key, nonce, aad, output.first(input.size()), expected);
+                            std::span<uint8_t>                 plaintext,
+                            std::span<const uint8_t>           ciphertext) {
+            apply_keystream(key, nonce, ciphertext, plaintext);
+            bhop::types::aes_auth_tag_t expected;
+            make_tag(key, nonce, aad, plaintext.first(ciphertext.size()), expected);
             return expected == tag;
         }
 
