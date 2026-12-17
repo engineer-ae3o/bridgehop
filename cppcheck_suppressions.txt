@@ -7,4 +7,5 @@ useStlAlgorithm
 knownEmptyContainer
 unmatchedSuppression
 knownConditionTrueFalse
+duplicateBreak
 *:host/test/doctest/doctest.hpp

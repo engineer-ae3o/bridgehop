@@ -7,28 +7,36 @@ jobs:
   ci:
     name: Format, Analysis, Build, Test
     runs-on: codeberg-small
+
     container:
-      image: elishaakemu/bridgehop-ci:v1
+      image: elishaakemu/bridgehop-ci:v3
+
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+
       - name: Build all presets
         run: bash scripts/all.sh
+
       - name: Tests (debug)
         if: always()
         run: bash scripts/tests-debug.sh
+
       - name: Tests (release)
         if: always()
         run: bash scripts/tests-release.sh
+
       - name: Sanitizers
         if: always()
         run: bash scripts/sanitizer.sh
+
       - name: Check formatting
         if: always()
         run: |
           FILES=$(git ls-files '*.c' '*.cc' '*.cpp' '*.h' '*.hpp')
-          [ -z "$FILES" ] || echo "$FILES" | xargs clang-format-22 --style=file --dry-run --Werror
+          [ -z "$FILES" ] || echo "$FILES" | xargs clang-format --style=file --dry-run --Werror
+
       - name: Cppcheck
         if: always()
         run: bash scripts/cppcheck.sh

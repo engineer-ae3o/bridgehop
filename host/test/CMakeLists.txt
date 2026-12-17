@@ -1,7 +1,23 @@
 cmake_minimum_required(VERSION 4.0)
 
 set(SRCS
+    src/relay.cpp
+    src/timer.cpp
+    src/cache.cpp
+    src/types.cpp
+    src/mutex.cpp
+    src/packet.cpp
+    src/common.cpp
+    src/config.cpp
     src/runner.cpp
+    # src/session.cpp
+    src/platform.cpp
+    src/constants.cpp
+    src/rate_limit.cpp
+    src/filesystem.cpp
+    src/active_node.cpp
+    src/active_types.cpp
+    src/passive_node.cpp
 )
 
 set(INC

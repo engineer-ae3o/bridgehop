@@ -4,6 +4,8 @@
 #include "utils/platform.hpp"
 #include "utils/packet.hpp"
 #include "utils/config.hpp"
+#include "utils/mutex.hpp"
+#include "utils/types.hpp"
 
 #include <span>
 #include <array>
@@ -15,13 +17,13 @@
 
 namespace bhop {
 
-    template<platform::mutex mutex_t, platform::timer timer_t, platform::transport transport_t, bool is_active_node>
+    template<platform::mutex mutex_t, platform::timer timers_t, platform::transport transport_t, bool is_active_node>
     class node_timer_t {
     public:
-        using timer_handle_t  = typename timer_t::timer_handle_t;
+        using timer_handle_t  = timers_t::timer_handle_t;
         using callback_type_t = void (*)(void*, timer_handle_t);
 
-        node_timer_t(mutex_t& mutex, timer_t& timer, transport_t& transport)
+        node_timer_t(mutex_t& mutex, timers_t& timer, transport_t& transport)
             : m_mutex(mutex), m_timer(timer), m_transport(transport) {
         }
 
@@ -40,21 +42,24 @@ namespace bhop {
         // Transmits a packet after a timeout.
         // Returns true if a timer could be created for the packet. False otherwise
         [[nodiscard]] bool relay_pending_packet(std::span<const uint8_t> packet, uint32_t timeout_ms) {
-            if (packet.size() > config::TRANSPORT_MTU_BYTES) {
+            if (packet.size() < constants::MINIMUM_PACKET_SIZE || packet.size() > config::TRANSPORT_MTU_BYTES)
+                [[unlikely]] {
                 return false;
             }
+
             for (auto& slot : m_pending_packets) {
                 if (slot.timer == std::nullopt) {
-                    // Copy the packet into our local storage, get a pointer to its header and decrement the hop count
+                    // Copy the packet into our local storage
                     std::memcpy(slot.packet.data(), packet.data(), packet.size());
-                    auto* header = packet::get_header_of(slot.packet);
-                    header->hop_count--;
+                    // Decrement the packet's hop count
+                    slot.packet[0]--;
                     // Get the packet's size and start the relay timer
                     slot.packet_size = packet.size();
                     slot.timer       = m_timer.create_start_timer(packet_relay_callback, this, timeout_ms);
                     return true;
                 }
             }
+
             return false;
         }
 
@@ -63,43 +68,53 @@ namespace bhop {
             if constexpr (is_active_node) {
                 for (auto& timer : m_session_timers) {
                     if (timer.has_value()) {
-                        m_timer.cancel_callback(timer.value());
+                        m_timer.delete_timer(timer.value());
                         timer = std::nullopt;
                     }
                 }
             }
             for (auto& slot : m_pending_packets) {
                 if (slot.timer.has_value()) {
-                    m_timer.cancel_callback(slot.timer.value());
+                    m_timer.delete_timer(slot.timer.value());
                     slot.timer = std::nullopt;
                 }
             }
         }
 
         // Ends any previously pending timers for the session before registering the new requested one
-        void start_session_timer(std::size_t session_id, callback_type_t callback, void* ctx, uint32_t timeout_ms)
+        [[nodiscard]] timer_handle_t
+        start_session_timer(types::sid_t sid, callback_type_t callback, void* ctx, uint32_t timeout_ms)
             requires(is_active_node)
         {
-            end_session_timer(session_id);
-            m_session_timers.at(session_id) = m_timer.create_start_timer(callback, ctx, timeout_ms);
+            end_session_timer(sid);
+            m_session_timers[sid] = m_timer.create_start_timer(callback, ctx, timeout_ms);
+            return m_session_timers[sid].value();
         }
 
         // Ends any previously pending timers for the session
-        void end_session_timer(std::size_t session_id)
+        void end_session_timer(types::sid_t sid)
             requires(is_active_node)
         {
-            auto& session_timer = m_session_timers.at(session_id);
+            auto& session_timer = m_session_timers[sid];
             if (session_timer.has_value()) {
-                m_timer.cancel_callback(session_timer.value());
+                m_timer.delete_timer(session_timer.value());
                 session_timer = std::nullopt;
             }
+        }
+
+        // Sets a session timer handle to null. Should be called when the timer fires
+        // (since its resources are freed by the application without our knowledge)
+        void free_session_timer_handle(types::sid_t sid)
+            requires(is_active_node)
+        {
+            m_session_timers[sid] = std::nullopt;
         }
 
     private:
         // The original timer and transport layer objects owned by a node.
         // Their lifetimes are managed by the calling node object.
         mutex_t&     m_mutex;
-        timer_t&     m_timer;
+        timers_t&    m_timer;
         transport_t& m_transport;
 
         // The number of available timer callbacks that can be active at any point in time.
@@ -107,10 +122,10 @@ namespace bhop {
         // can't use a sentinel value reliably. A slot of std::nullopt means the slot is free
 
         // Session timers: Each open session (in active nodes) requires a timer (mandated by the spec).
-        // There are about 5 timer types each session can have, but they don't all need to run concurrently
-        // because they are from different states of the session, so we can store all these timers in a
-        // single slot for that session, keyed by the session index (0 - MAX_ACTIVE_SESSIONS). This
-        // guarantees that, for a session during normal operation, starting a timer will not fail.
+        // There are about 3 timer types each session can have, but they can all be run from the same timer,
+        // so we can store all these timers in a ingle slot for that session, keyed by the session index
+        // (0 - (MAX_ACTIVE_SESSIONS-1)). This guarantees that, for a session during normal operation,
+        // starting a timer will not fail.
         // NOTE: This does not apply to passive nodes as they can't have sessions with another peer.
         using session_timers_t = std::array<std::optional<timer_handle_t>, config::MAX_ACTIVE_SESSIONS>;
         [[no_unique_address]] std::conditional_t<is_active_node, session_timers_t, std::monostate> m_session_timers{};
@@ -131,17 +146,15 @@ namespace bhop {
         std::array<pending_packet_data_t, config::MAX_PENDING_PACKETS_TO_RELAY> m_pending_packets{};
 
         static void packet_relay_callback(void* arg, timer_handle_t timer_handle) {
-            auto* node_timer = static_cast<node_timer_t*>(arg);
-            node_timer->m_mutex.take();
+            auto*                node_timer = static_cast<node_timer_t*>(arg);
+            utils::scoped_lock_t lock(node_timer->m_mutex);
             for (auto& slot : node_timer->m_pending_packets) {
                 if (slot.timer.has_value() && (slot.timer.value() == timer_handle)) {
                     slot.timer = std::nullopt;
                     node_timer->m_transport.transmit({slot.packet.data(), slot.packet_size});
-                    node_timer->m_mutex.give();
                     return;
                 }
             }
-            node_timer->m_mutex.give();
         }
     };
 

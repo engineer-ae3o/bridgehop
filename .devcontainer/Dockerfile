@@ -1,20 +1,37 @@
-FROM node:22-trixie-slim
+FROM node:22-trixie-slim AS base
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates wget git gcc g++ binutils make python3 python3-pip \
  && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --break-system-packages cmake ninja
+FROM base AS cppcheck
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --break-system-packages --resume-retries 10 --retries 10 --timeout 60 \
+      "cmake==4.5.1" "ninja==1.13.2"
+ARG CPPCHECK_VERSION=2.23.0
+WORKDIR /tmp
+RUN wget -qO- https://github.com/cppcheck-opensource/cppcheck/archive/refs/tags/${CPPCHECK_VERSION}.tar.gz | tar xz \
+ && cmake -S cppcheck-${CPPCHECK_VERSION} -B b -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DUSE_MATCHCOMPILER=ON -DCMAKE_INSTALL_PREFIX=/opt/cppcheck \
+ && cmake --build b --target cppcheck \
+ && cmake --install b
 
-RUN wget -qO /etc/apt/trusted.gpg.d/apt.llvm.org.asc https://apt.llvm.org/llvm-snapshot.gpg.key \
- && echo "deb http://apt.llvm.org/trixie/ llvm-toolchain-trixie-22 main" > /etc/apt/sources.list.d/llvm.list \
+FROM base AS final
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --break-system-packages --resume-retries 10 --retries 10 --timeout 60 \
+      "cmake==4.5.1" "ninja==1.13.2"
+RUN mkdir -p /etc/apt/keyrings \
+ && wget -qO /etc/apt/keyrings/apt.llvm.org.asc https://apt.llvm.org/llvm-snapshot.gpg.key \
+ && echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] https://apt.llvm.org/trixie/ llvm-toolchain-trixie-23 main" \
+      > /etc/apt/sources.list.d/llvm.list \
  && apt-get update \
- && apt-get install -y --no-install-recommends clang-format-22 \
+ && apt-get install -y --no-install-recommends clang-format-23 \
+ && ln -s /usr/bin/clang-format-23 /usr/local/bin/clang-format \
  && rm -rf /var/lib/apt/lists/*
-
-RUN wget -qO- https://github.com/cppcheck-opensource/cppcheck/archive/refs/tags/2.21.1.tar.gz | tar xz \
- && cmake -S cppcheck-2.21.1 -B /tmp/b -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_MATCHCOMPILER=ON \
- && cmake --build /tmp/b --target cppcheck \
- && cmake --install /tmp/b \
- && rm -rf cppcheck-2.21.1 /tmp/b
+COPY --from=cppcheck /opt/cppcheck /opt/cppcheck
+RUN ln -s /opt/cppcheck/bin/cppcheck /usr/local/bin/cppcheck \
+ && printf 'int main(void) { return 0; }\n' > /tmp/smoke.c \
+ && cppcheck --error-exitcode=1 /tmp/smoke.c \
+ && rm /tmp/smoke.c
+ 

@@ -16,11 +16,6 @@ namespace bhop::dedupe {
     template<platform::system system_t, std::size_t N = config::DEDUPE_CACHE_SIZE>
     class cache_t {
     public:
-        using tick_type_t = typename system_t::tick_type_t;
-
-        // A slot with a timestamp of 0 indicates an empty slot
-        using element_t = std::pair<types::packet_id_t, tick_type_t>;
-
         constexpr void erase() {
             system_t::secure_memset(utils::get_byte_span(m_cache));
         }
@@ -30,7 +25,7 @@ namespace bhop::dedupe {
             const tick_type_t now_ms      = get_now_ms();
             for (auto& slot : m_cache) {
                 auto& [packet, timestamp_ms] = slot;
-                // Free this slot up if it's passed its age of expiry
+                // Free this slot if it's passed its age of expiry
                 if (has_expired(timestamp_ms, now_ms)) {
                     timestamp_ms = 0;
                 }
@@ -52,7 +47,7 @@ namespace bhop::dedupe {
         [[nodiscard]] constexpr bool remove_packet(const types::packet_id_t& new_packet) {
             const tick_type_t now_ms = get_now_ms();
             for (auto& [packet, timestamp_ms] : m_cache) {
-                // Free this slot up if it's passed its age of expiry
+                // Free this slot if it's passed its age of expiry
                 if (has_expired(timestamp_ms, now_ms)) {
                     timestamp_ms = 0;
                 }
@@ -68,7 +63,7 @@ namespace bhop::dedupe {
         [[nodiscard]] constexpr bool is_packet_present(const types::packet_id_t& new_packet) {
             const tick_type_t now_ms = get_now_ms();
             for (auto& [packet, timestamp_ms] : m_cache) {
-                // Free this slot up if it's passed its age of expiry
+                // Free this slot if it's passed its age of expiry
                 if (has_expired(timestamp_ms, now_ms)) {
                     timestamp_ms = 0;
                 }
@@ -85,7 +80,7 @@ namespace bhop::dedupe {
             const tick_type_t now_ms = get_now_ms();
             std::size_t       total  = 0;
             for (auto& [packet, timestamp_ms] : m_cache) {
-                // Free this slot up if it's passed its age of expiry
+                // Free this slot if it's passed its age of expiry
                 if (has_expired(timestamp_ms, now_ms)) {
                     timestamp_ms = 0;
                 }
@@ -98,6 +93,11 @@ namespace bhop::dedupe {
         }
 
     private:
+        using tick_type_t = system_t::tick_type_t;
+
+        // A slot with a timestamp of 0 indicates an empty slot
+        using element_t = std::pair<types::packet_id_t, tick_type_t>;
+
         // Stores the packet ID and its age (time of entry into the cache)
         std::array<element_t, N> m_cache{};
 

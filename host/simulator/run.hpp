@@ -4,6 +4,6 @@
 namespace simulator {
 
     // Simulates a mesh with BridgeHop
-    [[noreturn]] void test();
+    [[noreturn]] void run();
 
 } // namespace simulator

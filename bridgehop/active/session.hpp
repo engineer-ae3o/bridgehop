@@ -2,19 +2,26 @@
 
 
 #include "active/filesystem.hpp"
+#include "active/rate_limit.hpp"
 #include "utils/constants.hpp"
 #include "utils/platform.hpp"
 #include "utils/config.hpp"
 #include "utils/common.hpp"
 #include "active/types.hpp"
+#include "utils/packet.hpp"
 #include "utils/timer.hpp"
+#include "utils/relay.hpp"
 #include "utils/types.hpp"
 
 #include <span>
 #include <array>
+#include <cstddef>
+#include <utility>
 #include <cstdint>
+#include <variant>
 #include <cstring>
 #include <optional>
+#include <expected>
 
 
 namespace bhop::active {
@@ -31,24 +38,25 @@ namespace bhop::active {
              platform::system      system_t>
     class session_t {
     public:
-        using tick_type_t = typename system_t::tick_type_t;
-
-        // Session ID
-        using sid_t = std::size_t;
-
-        enum class [[nodiscard]] state_t : uint8_t {
-            NONE,
-            PENDING,
-            ESTABLISHED,
-        };
-
-        session_t(file_storage_t<filesystem_t>&                           file_storage,
-                  config_file_t&                                          device_identity,
-                  node_timer_t<mutex_t, timers_t, transport_t, true>&     node_timer,
-                  config_t<transport_t, filesystem_t, timers_t, mutex_t>& config)
-            : m_file_storage(file_storage), m_device_identity(device_identity), m_node_timer(node_timer),
-              m_config(config) {
+        explicit session_t(config_file_t&                                          device_identity,
+                           file_storage_t<filesystem_t>&                           file_storage,
+                           types::sha256_salt_t&                                   packet_id_salt,
+                           dedupe::cache_t<system_t, config::DEDUPE_CACHE_SIZE>&   dedupe_cache,
+                           node_timer_t<mutex_t, timers_t, transport_t, true>&     node_timer,
+                           config_t<transport_t, filesystem_t, timers_t, mutex_t>& config,
+                           uint32_t&                                               debug_counter)
+            : m_device_identity(device_identity), m_file_storage(file_storage), m_packet_id_salt(packet_id_salt),
+              m_cache(dedupe_cache), m_node_timer(node_timer), m_config(config), m_debug_counter(debug_counter) {
         }
+
+        ~session_t() {
+            close_all();
+        }
+
+        session_t(const session_t&)            = delete;
+        session_t& operator=(const session_t&) = delete;
+        session_t(session_t&&)                 = delete;
+        session_t& operator=(session_t&&)      = delete;
 
         // Opens a session with the given peer. Uses a free session slot.
         // If no free session slot, it evicts the session with the oldest
@@ -62,15 +70,14 @@ namespace bhop::active {
             const auto session_id = get_peer_session_id(peer);
             if (session_id == std::nullopt) {
                 // No session exists with the peer. Open a new one
-                open_session(peer);
+                send_handshake_initiation_packet(peer);
                 return types::error_t::ERR_OK;
             }
 
-            const auto sid = session_id.value();
-            switch (m_sessions[sid].state) {
+            switch (m_sessions[session_id.value()].normal.state) {
                 case state_t::NONE:
                     // Already handled above. Unreachable
-                    __builtin_unreachable();
+                    std::unreachable();
                     return types::error_t::ERR_OK;
 
                 case state_t::PENDING:
@@ -84,94 +91,178 @@ namespace bhop::active {
                     // Session already exists in the established state with the peer
                     return types::error_t::ERR_SESSION_ALREADY_EXIST_WITH_PEER;
             }
+
+            return types::error_t::ERR_OK;
         }
 
         // Closes an open or pending session with the given peer
-        types::error_t close(const types::node_id_t& peer) {
+        types::error_t close(const types::node_id_t& peer,
+                             types::close_reason_t   reason          = types::close_reason_t::CLOSED_BY_USER,
+                             bool                    forcefully_drop = true) {
             const auto session_id = get_peer_session_id(peer);
             if (session_id == std::nullopt) {
                 // No session exists with the peer
                 return types::error_t::ERR_SESSION_NOT_EXIST_WITH_PEER;
             }
 
-            const auto sid = session_id.value();
-            switch (m_sessions[sid].state) {
+            const types::sid_t sid = session_id.value();
+            switch (m_sessions[sid].normal.state) {
                 case state_t::NONE:
                     // Already handled above. Unreachable
-                    __builtin_unreachable();
+                    std::unreachable();
                     return types::error_t::ERR_SESSION_NOT_EXIST_WITH_PEER;
 
                 case state_t::PENDING:
-                    // The session is pending. Our action depends on
-                    // whether we initiated the session or not
-                    if (m_sessions[sid].is_initiator) {
-                        // Since we are the initiator and in the pending state, it means
-                        // we are still waiting for our peer to send their handshake
-                        // response to us. The session keys have not been established
-                        // so we cannot send a close packet. Instead, we set a flag
-                        // which gets checked when the peer sends their handshake and
-                        // tells us whether to immediately close the session or not.
-                        // Setting this flag causes us to drop the session immediately
-                        // after receiving the handshake response from our target. If we
-                        // did not receive their response after the timeout, the session
-                        // still dies. Either way, the session gets dropped.
-                        m_sessions[sid].request_session_close = true;
-                        return types::error_t::ERR_SESSION_PENDING;
-                    } else {
-                        // Since we are the responder and in the pending state, it means
-                        // we've sent our response packet and the session keys have been
-                        // established, but we are waiting for the initiator to send their
-                        // first data packet and promote us to the established state. But
-                        // as the session keys have been established, we can infact send the
-                        // close packet to our peer and get them to drop their session with
-                        // us. In the off chance that they did not receive our response, their
-                        // handshake initiation will timeout and the session still gets dropped
-                        close_session(sid);
+                    // The protocol spec mandates that pending sessions not be allowed
+                    // to send any packets, so we cannot send a close packet to our peer
+                    if (forcefully_drop) {
+                        // If the session is to be dropped regardless of our state,
+                        // we just erase all of our state with the peer and return
+                        on_session_close(sid, reason, true);
                         return types::error_t::ERR_OK;
                     }
+                    // Return a plain error since a close packet cannot be sent
+                    return types::error_t::ERR_SESSION_PENDING;
 
                 case state_t::ESTABLISHED:
                     // Session already exists in the established state with the peer
                     // We can send the close packet without any extra logic needed
-                    close_session(sid);
+                    send_close_packet(sid, reason);
+                    on_session_close(sid, reason, false);
                     return types::error_t::ERR_OK;
             }
-        }
-
-        // Send a message to a peer. Opens a session if none exists with the peer
-        types::error_t send(const types::node_id_t& peer, std::span<const uint8_t> message) {
-            if (message.size() == 0 || message.size() > config::MAX_MESSAGE_SIZE_BYTES) {
-                return types::error_t::ERR_MESSAGE_TOO_LARGE;
-            }
-
-            switch (get_session_state_with(peer)) {
-                case state_t::NONE:
-                    // If a session doesn't exist with the peer, try to open one before attempting to send
-                    (void)open(peer);
-                    // open is asynchronous, so it returns before the session is fully established.
-                    // It takes the session to a pending state on success, so we fall through safely
-                    [[fallthrough]];
-                case state_t::PENDING:
-                    // The event sink will let the application know when the session gets established
-                    // or it fails so the application can retry to open a session or recall this function
-                    return types::error_t::ERR_SESSION_PENDING;
-                case state_t::ESTABLISHED:
-                    // Nothing to do here. Session already established
-                    break;
-            }
-
-            // TODO: Encrypt message and send
-            (void)message;
-            (void)m_sessions;
 
             return types::error_t::ERR_OK;
         }
 
+        // Send a message to a peer. Opens a session if none exists with the peer
+        // Returns the ID of the sent message while it pends for a message ack
+        [[nodiscard]] std::expected<types::msg_id_t, types::error_t> send(const types::node_id_t&  peer,
+                                                                          std::span<const uint8_t> message) {
+            if (message.empty() || message.size() > config::MAX_MESSAGE_SIZE_BYTES) {
+                return std::unexpected(types::error_t::ERR_INVALID_SIZE);
+            }
+
+            const auto session_id = get_peer_session_id(peer);
+            if (session_id == std::nullopt) {
+                // No session exists with the peer
+                // If a session doesn't exist with the peer, try to open one before attempting to send
+                (void)open(peer);
+                // open is asynchronous, so it returns before the session is fully established.
+                // It takes the session to the pending state on success
+                return std::unexpected(types::error_t::ERR_SESSION_PENDING);
+            }
+
+            session_data_t& session = m_sessions[session_id.value()];
+            switch (session.normal.state) {
+                case state_t::NONE:
+                    // Already handled above. Unreachable
+                    std::unreachable();
+                    return std::unexpected(types::error_t::ERR_SESSION_PENDING);
+                case state_t::PENDING:
+                    // The event sink will let the application know when the session gets established
+                    // or it fails so the application can retry to open a session or recall this function
+                    return std::unexpected(types::error_t::ERR_SESSION_PENDING);
+                case state_t::ESTABLISHED:
+                    // Nothing to do here. Session already in the established state with our peer
+                    break;
+            }
+
+            // Find any free slot for storing this message's auth tag
+            std::optional<types::msg_id_t> free_msg_id = std::nullopt;
+            for (types::msg_id_t i = 0; i < config::MAX_MESSAGES_SEND_ALLOWED; i++) {
+                auto& slot = session.pending_sent_messages[i];
+                if (!slot.is_used) {
+                    slot.is_used = true;
+                    free_msg_id  = i;
+                    break;
+                }
+            }
+            if (free_msg_id == std::nullopt) {
+                // No free message slots
+                return std::unexpected(types::error_t::ERR_NO_FREE_MESSAGE_SLOTS);
+            }
+
+            // Build the AAD for this transmission
+            const types::aes_aad_data_t aad = {
+                .frame_byte   = constants::MESSAGE_DATA_PACKET_FRAME_BYTE,
+                .sender_id    = m_device_identity.node_id,
+                .target_id    = session.peer_id,
+                .send_counter = session.normal.send_counter,
+            };
+
+            // Type for the full message packet
+            struct [[__gnu__::__packed__]] message_packet_t {
+                packet::header_t       header{};
+                packet::message_data_t body{};
+                // The actual message
+                std::array<uint8_t, config::MAX_MESSAGE_SIZE_BYTES> data{};
+            };
+            static_assert(sizeof(message_packet_t) == config::TRANSPORT_MTU_BYTES);
+
+            // Build the message packet
+            message_packet_t message_packet = {
+                .header =
+                    {
+                        .hop_count        = (config::STARTING_HOP_COUNT << constants::HOP_COUNT_BIT_POS),
+                        .frame_byte       = constants::MESSAGE_DATA_PACKET_FRAME_BYTE,
+                        .sender_id_prefix = file_storage_t<filesystem_t>::get_prefix(m_device_identity.node_id),
+                        .target_id_prefix = file_storage_t<filesystem_t>::get_prefix(session.peer_id),
+                    },
+                .body =
+                    {
+                        .send_counter = session.normal.send_counter,
+                        .auth_tag     = {},
+                    },
+                .data = {},
+            };
+
+            // Encrypt the message and form the auth tag
+            aes_128_ccm_t::encrypt(
+                std::get<aes_keys_t>(session.normal.keys).send_key,
+                build_nonce(std::get<aes_keys_t>(session.normal.keys).send_iv, session.normal.send_counter),
+                aad,
+                message_packet.body.auth_tag,
+                message,
+                message_packet.data);
+
+            // Increment the send counter before transmitting the message packet,
+            // save the message auth tag and mark the slot as used
+            session.normal.send_counter++;
+            session.pending_sent_messages[free_msg_id.value()] = {
+                .is_used      = true,
+                .auth_tag     = message_packet.body.auth_tag,
+                .time_of_send = system_t::now_ms(),
+            };
+
+            // Transmit the message packet
+            transmit_packet({
+                reinterpret_cast<const uint8_t*>(&message_packet),
+                constants::DATA_PACKET_METADATA_SIZE + message.size(),
+            });
+
+            // Reschedule the timer since a timestamp (message time of send) was updated
+            reschedule(session_id.value());
+
+            return free_msg_id.value();
+        }
+
+        // Empties the rate limit table and closes all open session, regardless of their state with us
+        void close_all() {
+            for (const auto& session : m_sessions) {
+                if (session.normal.state != state_t::NONE) {
+                    (void)close(session.peer_id);
+                }
+            }
+            m_rate_limit.erase();
+        }
+
+        // To be called from the packet reception callback
         // Return true if packet was processed by us. false if the packet is to be relayed
         [[nodiscard]] bool is_packet_for_us(std::span<const uint8_t> packet) {
             const auto* header = packet::get_header_of(packet);
             if (header == nullptr) {
-                // Invalid header to us. Relay
+                // Header too small for us to process. Relay
                 return false;
             }
 
@@ -183,7 +274,7 @@ namespace bhop::active {
             }
 
             // Check if we are the target of the packet
-            if (!system_t::constant_time_memcmp(header->target_id_prefix.data(), m_device_identity.node_id.data())) {
+            if (header->target_id_prefix != file_storage_t<filesystem_t>::get_prefix(m_device_identity.node_id)) {
                 // The target ID prefix does not match ours. Relay
                 return false;
             }
@@ -195,155 +286,842 @@ namespace bhop::active {
             }
 
             // Determine if this is a valid packet type with a valid length
+            // and handle the corresponding packet with the right handler
             const auto packet_type = static_cast<packet::type_t>(
                 (header->frame_byte >> constants::PACKET_TYPE_BIT_POS) & constants::PACKET_TYPE_BIT_MASK);
             switch (packet_type) {
-                using enum packet::type_t;
-                case MESSAGE_DATA:
+                case packet::type_t::MESSAGE_DATA:
                     if (packet.size() <= constants::DATA_PACKET_METADATA_SIZE) {
                         return false;
                     }
-                case HANDSHAKE_INITIATE:
-                    [[fallthrough]];
-                case HANDSHAKE_RESPOND:
+                    return handler_message_data(packet);
+
+                case packet::type_t::HANDSHAKE_INITIATE:
                     if (packet.size() != constants::HANDSHAKE_FULL_PACKET_SIZE) {
                         return false;
                     }
-                case MESSAGE_ACK:
+                    return handler_handshake_initiate(packet);
+
+                case packet::type_t::HANDSHAKE_RESPONSE:
+                    if (packet.size() != constants::HANDSHAKE_FULL_PACKET_SIZE) {
+                        return false;
+                    }
+                    return handler_handshake_response(packet);
+
+                case packet::type_t::MESSAGE_ACK:
                     if (packet.size() != constants::MESSAGE_ACK_FULL_PACKET_SIZE) {
                         return false;
                     }
-                case CLOSE:
+                    return handler_message_ack(packet);
+
+                case packet::type_t::SESSION_CLOSE:
                     if (packet.size() != constants::CLOSE_FULL_PACKET_SIZE) {
                         return false;
                     }
-                default:
-                    return false;
+                    return handler_session_close(packet);
             }
 
-            // All checks passed. We can now process the packet
-            process_packet(packet);
-
-            return true;
-        }
-
-        // Closes all open session, regardless of their state with us
-        void close_all() {
-            for (const auto& session : m_sessions) {
-                if (session.state != state_t::NONE) {
-                    (void)close(session.peer_id);
-                }
-            }
+            // Unknown packet type. Relay
+            return false;
         }
 
     private:
+        using timer_handle_t = timers_t::timer_handle_t;
+        using tick_type_t    = system_t::tick_type_t;
+
         // References to data owned by the active node class and needed by us
-        file_storage_t<filesystem_t>&                           m_file_storage;
-        config_file_t&                                          m_device_identity;
+        config_file_t&                m_device_identity;
+        file_storage_t<filesystem_t>& m_file_storage;
+        types::sha256_salt_t&         m_packet_id_salt;
+
+        dedupe::cache_t<system_t, config::DEDUPE_CACHE_SIZE>&   m_cache;
         node_timer_t<mutex_t, timers_t, transport_t, true>&     m_node_timer;
         config_t<transport_t, filesystem_t, timers_t, mutex_t>& m_config;
 
-        struct direction_data_t {
-            // Session key and IV data for transfers/reception
-            types::aes_nonce_t session_iv{};
-            types::aes_key_t   session_key{};
-            // Session counter
-            uint32_t session_counter{};
-            // When transferring, this buffer is:
-            // It holds the ciphertext of the message to be chunked and transmitted
-            // When receiving, this buffer is:
-            // This holds the received ciphertext chunks from our peer. After all chunks have
-            // been received and reassembled, this holds the final message as plaintext after
-            // the final message has been decrypted. The application should copy this data to
-            // avoid a race since new chunks could start arriving immediately.
-            std::array<uint8_t, config::MAX_MESSAGE_SIZE_BYTES> buffer{};
-            // Amount of the buffer used (size of the message) in bytes
-            uint32_t message_size{};
+        uint32_t& m_debug_counter;
+
+        // Initiator handshake packets rate limit
+        rate_limit_t<system_t, config::MAX_PEERS_TO_RATE_LIMIT> m_rate_limit{};
+
+        // The states a session can be in with a peer
+        enum class state_t : uint8_t {
+            NONE = 0,
+            PENDING,
+            ESTABLISHED,
         };
 
-        struct session_data_t {
-            // Whether we initiaited the handshake for this session
-            bool is_initiator{};
-            // State of this session as we progress
+        // The X25519 key pair used in a handshake
+        struct x25519_keys_t {
+            types::x25519_key_t private_key{};
+            types::x25519_key_t public_key{};
+        };
+
+        // The AES-CCM keys and IVs used after a session has been established
+        struct aes_keys_t {
+            types::aes_nonce_t send_iv{};
+            types::aes_key_t   send_key{};
+            types::aes_nonce_t receive_iv{};
+            types::aes_key_t   receive_key{};
+        };
+
+        // The session state determines which is active
+        using session_keys_t = std::variant<x25519_keys_t, aes_keys_t>;
+
+        // Regular session data
+        struct normal_session_t {
+            // State of this session
             state_t state{};
+            // Whether we initiated the session
+            bool is_initiator{};
+            // Session keys (AES or X25519)
+            session_keys_t keys{};
+            // Our 32 bit send counter
+            uint32_t send_counter{};
+            // Highest send counter value received from a peer
+            uint32_t peer_send_counter{};
             // Time of last valid activity
             tick_type_t timestamp{};
-            sid_t       session_id{};
-            // ID of the node we have this session with
-            types::node_id_t peer_id{};
-            // Session direction specific data. Allows for bidirectional traffic
-            direction_data_t transfer{};
-            direction_data_t receive{};
-
-            // When this flag is set,
-            // NOTE: It is only checked
-            bool request_session_close{};
+            // Our 64 bit sliding window
+            uint64_t sliding_window{};
+            // Value of our handshake counter when and if we initiated a session
+            uint64_t starting_handshake_counter{};
         };
 
+        // A tentative session before being promoted to an established session
+        struct tentative_session_t {
+            // Whether the session has a tentative session
+            bool is_valid{};
+            // Session keys
+            session_keys_t keys{};
+            // NOTE: A tentative session already implies the state is pending and
+            // we are not the initiator; so we don't need extra state for that
+        };
+
+        // Messages waiting to be confirmed by a peer
+        struct pending_message_t {
+            bool                  is_used{};
+            types::aes_auth_tag_t auth_tag{};
+            tick_type_t           time_of_send{};
+        };
+
+        // Complete data needed for a session
+        struct session_data_t {
+            // ID of the node we have this session with
+            types::node_id_t peer_id{};
+
+            // The timer used by this session
+            std::optional<timer_handle_t> timer{};
+
+            // Table of pending sent messages (waiting for an ACK), its auth tag
+            // and which slots have been used. Indexed using the message ID
+            std::array<pending_message_t, config::MAX_MESSAGES_SEND_ALLOWED> pending_sent_messages{};
+
+            // Session data for normal and tentative sessions
+            normal_session_t    normal{};
+            tentative_session_t tentative{};
+        };
+
+        // Table of sessions. Indexed with the session ID
         std::array<session_data_t, config::MAX_ACTIVE_SESSIONS> m_sessions{};
 
         // Returns the session ID to a session with the given peer.
-        // Returns std::nullopt if no established session with the peer
-        [[nodiscard]] std::optional<sid_t> get_peer_session_id(const types::node_id_t& peer) const {
-            for (sid_t sid = 0; sid < config::MAX_ACTIVE_SESSIONS; sid++) {
-                if ((m_sessions[sid].state != state_t::NONE) && (peer == m_sessions[sid].peer_id)) {
+        // Returns std::nullopt if no session with the peer
+        [[nodiscard]] std::optional<types::sid_t> get_peer_session_id(const types::node_id_t& peer) const {
+            for (types::sid_t sid = 0; sid < config::MAX_ACTIVE_SESSIONS; sid++) {
+                if ((m_sessions[sid].normal.state != state_t::NONE) && (peer == m_sessions[sid].peer_id)) {
                     return sid;
                 }
             }
             return std::nullopt;
         }
 
-        // Returns our state in a session with the given peer
-        state_t get_session_state_with(const types::node_id_t& peer) const {
-            const auto sid = get_peer_session_id(peer);
-            if (sid == std::nullopt) {
-                return state_t::NONE;
-            }
-            return m_sessions[sid.value()].state;
-        }
-
         // Searches for any available session slot. If none, evicts
         // the session with the oldest event and get its session ID
-        [[nodiscard]] sid_t get_new_session_id() {
+        [[nodiscard]] types::sid_t get_new_session_id() {
+            types::sid_t oldest_sid = 0;
+            const auto   now_ms     = system_t::now_ms();
             // Scan for the first free session slot and get its ID
-            sid_t       oldest_sid       = 0;
-            tick_type_t oldest_timestamp = m_sessions[oldest_sid].timestamp;
-            const auto  now_ms           = system_t::now_ms();
-            for (sid_t sid = 0; sid < config::MAX_ACTIVE_SESSIONS; sid++) {
-                if (m_sessions[sid].state == state_t::NONE) {
+            for (types::sid_t sid = 0; sid < config::MAX_ACTIVE_SESSIONS; sid++) {
+                if (m_sessions[sid].normal.state == state_t::NONE) {
                     return sid;
                 }
-                if ((now_ms - m_sessions[sid].timestamp) > (now_ms - m_sessions[oldest_sid].timestamp)) {
+                if ((now_ms - m_sessions[sid].normal.timestamp) > (now_ms - m_sessions[oldest_sid].normal.timestamp)) {
                     oldest_sid = sid;
                 }
             }
             // No free slots. Evict the oldest session and use it as the new session ID
-            close_session(oldest_sid);
+            (void)close(m_sessions[oldest_sid].peer_id, types::close_reason_t::EVICTED_FOR_SPACE);
             return oldest_sid;
         }
 
-        // Process a packet sent to us
-        void process_packet(std::span<const uint8_t> packet) {
-            // TODO: Further process the packet
-            (void)packet;
-            (void)m_sessions;
+        // Derive a packet's ID, add to the dedupe cache and transmit the packet
+        void transmit_packet(std::span<const uint8_t> packet) {
+            m_cache.insert_packet(utils::get_packet_id<sha256_t>(packet, m_packet_id_salt));
+            m_config.transport.transmit(packet);
         }
 
-        // Opens a session with a peer and leaves its state at the pending state
-        void open_session(const types::node_id_t peer) {
-            // Get a session ID to use for this peer
-            const sid_t sid = get_new_session_id();
+        // Derive the node ID of a peer from their Ed25519 public key
+        [[nodiscard]] static types::node_id_t get_node_id(const types::ed25519_key_t& ed25519_pub_key) {
+            // Get the SHA256 of the Ed25519 public key
+            types::sha256_digest_t digest{};
+            sha256_t::hash(ed25519_pub_key, {}, digest);
 
-            // TODO: Send handshake packet
-            (void)peer;
-            (void)sid;
+            // The device's node ID is the first couple of bytes of the SHA256 of the Ed25519 public key
+            types::node_id_t derived_peer_node_id;
+            std::memcpy(derived_peer_node_id.data(), digest.data(), derived_peer_node_id.size());
+
+            return derived_peer_node_id;
         }
 
-        // Closes a session with its session ID
-        void close_session(sid_t sid, types::close_reason_t reason = types::close_reason_t::CLOSED_BY_USER) {
-            // TODO: Send close packet
+        // Xor the send counter into the session IV for that direction
+        [[nodiscard]] static types::aes_nonce_t build_nonce(types::aes_nonce_t session_iv, uint32_t send_counter) {
+            session_iv[8] ^= static_cast<uint8_t>(send_counter);
+            session_iv[9] ^= static_cast<uint8_t>(send_counter >> 8);
+            session_iv[10] ^= static_cast<uint8_t>(send_counter >> 16);
+            session_iv[11] ^= static_cast<uint8_t>(send_counter >> 24);
+            return session_iv;
+        }
+
+        // Validate a received handshake initiation packet
+        [[nodiscard]] bool validate_handshake_initiate_packet(const contact_slot_t&    peer,
+                                                              std::span<const uint8_t> packet) {
+            const auto* header = packet::get_header_of(packet);
+            const auto* body   = packet::get_handshake_body(packet);
+
+            // Rate limit the handshake packet. Determine whether we've seen a
+            // handshake initiation packet from this same peer within an interval
+            if (m_rate_limit.is_node_id_to_be_ignored(peer.node_id)) {
+                m_debug_counter++;
+                return false;
+            }
+
+            // Check that the received handshake is greater than the one we have saved for this peer
+            if (body->handshake_counter <= peer.handshake_counter) {
+                m_debug_counter++;
+                return false;
+            }
+
+            // Check that the derived node ID of the peer matches what we have stored
+            if (get_node_id(body->ed25519_pub_key) != peer.node_id) {
+                m_debug_counter++;
+                return false;
+            }
+
+            // Construct the signature data for verification
+            const types::signed_initiator_data_t signed_initiator_data = {
+                .frame_byte                  = header->frame_byte,
+                .initiator_id                = peer.node_id,
+                .responder_id                = m_device_identity.node_id,
+                .initiator_handshake_counter = body->handshake_counter,
+                .initiator_x25519_pub_key    = body->x25519_pub_key,
+            };
+
+            // Validate the received signature of the peer
+            if (!ed25519_t::verify_signature(
+                    body->ed25519_pub_key, utils::get_byte_span(signed_initiator_data), body->ed25519_signature)) {
+                m_debug_counter++;
+                return false;
+            }
+
+            return true;
+        }
+
+        // Builds and transmits a handshake initiation packet
+        void send_handshake_initiation_packet(const types::node_id_t& peer) {
+            // Get a new session ID to use for this peer
+            const types::sid_t sid     = get_new_session_id();
+            session_data_t&    session = m_sessions[sid];
+
+            // Save the peer and set our status
+            session.peer_id             = peer;
+            session.normal.is_initiator = true;
+            session.normal.send_counter = constants::SEND_COUNTER_STARTING_VALUE;
+
+            // Generate our X25519 key pair
+            x25519_keys_t x25519;
+            x25519_t::generate_keys(x25519.public_key, x25519.private_key);
+
+            // Get the data to be signed with our Ed25519 keys
+            const types::signed_initiator_data_t signed_data = {
+                .frame_byte                  = constants::HANDSHAKE_INITIATE_PACKET_FRAME_BYTE,
+                .initiator_id                = m_device_identity.node_id,
+                .responder_id                = peer,
+                .initiator_handshake_counter = m_device_identity.handshake_counter,
+                .initiator_x25519_pub_key    = x25519.public_key,
+            };
+
+            // Generate our Ed25519 signature
+            types::ed25519_signature_t ed25519_signature;
+            ed25519_t::generate_signature(
+                m_device_identity.ed25519_seed, utils::get_byte_span(signed_data), ed25519_signature);
+
+            // Type for the full handshake packet
+            struct [[__gnu__::__packed__]] handshake_packet_t {
+                packet::header_t    header{};
+                packet::handshake_t body{};
+            };
+            static_assert(sizeof(handshake_packet_t) == constants::HANDSHAKE_FULL_PACKET_SIZE);
+
+            // Build the handshake initiation packet
+            const handshake_packet_t handshake_packet = {
+                .header =
+                    {
+                        .hop_count        = (config::STARTING_HOP_COUNT << constants::HOP_COUNT_BIT_POS),
+                        .frame_byte       = constants::HANDSHAKE_INITIATE_PACKET_FRAME_BYTE,
+                        .sender_id_prefix = file_storage_t<filesystem_t>::get_prefix(m_device_identity.node_id),
+                        .target_id_prefix = file_storage_t<filesystem_t>::get_prefix(peer),
+                    },
+                .body =
+                    {
+                        .handshake_counter = m_device_identity.handshake_counter,
+                        .x25519_pub_key    = x25519.public_key,
+                        .ed25519_signature = ed25519_signature,
+                        .ed25519_pub_key   = m_device_identity.ed25519_pub_key,
+                    },
+            };
+
+            // Update our timestamp, save our X25519 keys and move our state to pending
+            session.normal.timestamp = system_t::now_ms();
+            session.normal.keys      = x25519;
+            session.normal.state     = state_t::PENDING;
+
+            // Our handshake counter value used to create the signature. It is used because
+            // by the time we receive a response from our peer, the value of the handshake
+            // counter could have drifted. It is only needed/used when initiating.
+            session.normal.starting_handshake_counter = m_device_identity.handshake_counter;
+
+            // Erase the X25519 keys
+            system_t::secure_memset(utils::get_byte_span(x25519));
+
+            // Increment and save our handshake counter before transmission
+            m_device_identity.handshake_counter++;
+            m_config.filesystem.write(types::file_t::CONFIG,
+                                      {
+                                          reinterpret_cast<const uint8_t*>(&m_device_identity.handshake_counter),
+                                          sizeof(m_device_identity.handshake_counter),
+                                      },
+                                      offsetof(config_file_t, handshake_counter));
+
+            // Transmit the handshake packet
+            transmit_packet(utils::get_byte_span(handshake_packet));
+
+            // Reschedule the timer since a timestamp (message time of send) was updated
+            reschedule(sid);
+        }
+
+        // Builds and transmits a handshake response packet
+        [[nodiscard]] bool send_handshake_response_packet(const types::node_id_t&     peer,
+                                                          std::span<const uint8_t>    packet,
+                                                          std::optional<types::sid_t> sid,
+                                                          bool                        replace_old_session = false) {
+            const auto* body = packet::get_handshake_body(packet);
+
+            // Generate our X25519 key pair and derive the shared secret
+            x25519_keys_t       x25519;
+            types::x25519_key_t shared_secret;
+            x25519_t::generate_keys(x25519.public_key, x25519.private_key);
+
+            if (!x25519_t::get_shared_secret(body->x25519_pub_key, x25519.private_key, shared_secret)) {
+                // Invalid output from the keys
+                system_t::secure_memset(utils::get_byte_span(x25519));
+                system_t::secure_memset(utils::get_byte_span(shared_secret));
+                return false;
+            }
+
+            // Craft our handshake response packet and transmit to our peer
+            // Get the data to be signed with our Ed25519 keys
+            const types::signed_responder_data_t signed_responder_data = {
+                .frame_byte                  = constants::HANDSHAKE_RESPONSE_PACKET_FRAME_BYTE,
+                .initiator_id                = peer,
+                .responder_id                = m_device_identity.node_id,
+                .initiator_handshake_counter = body->handshake_counter,
+                .responder_handshake_counter = m_device_identity.handshake_counter,
+                .initiator_x25519_pub_key    = body->x25519_pub_key,
+                .responder_x25519_pub_key    = x25519.public_key,
+            };
+
+            // Generate our Ed25519 signature
+            types::ed25519_signature_t ed25519_signature;
+            ed25519_t::generate_signature(
+                m_device_identity.ed25519_seed, utils::get_byte_span(signed_responder_data), ed25519_signature);
+
+            // Type for the full handshake packet
+            struct [[__gnu__::__packed__]] handshake_packet_t {
+                packet::header_t    header{};
+                packet::handshake_t body{};
+            };
+            static_assert(sizeof(handshake_packet_t) == constants::HANDSHAKE_FULL_PACKET_SIZE);
+
+            // Derive our session keys and IVs since we now have the shared secret
+            const types::hkdf_info_t hkdf_info = {
+                .info_string              = constants::BRIDGEHOP_HKDF_INFO_STR_ARRAY,
+                .initiator_id             = peer,
+                .responder_id             = m_device_identity.node_id,
+                .initiator_x25519_pub_key = body->x25519_pub_key,
+                .responder_x25519_pub_key = x25519.public_key,
+            };
+            const types::hkdf_salt_t hkdf_salt = {
+                .initiator_handshake_counter = body->handshake_counter,
+                .responder_handshake_counter = m_device_identity.handshake_counter,
+            };
+
+            // Get the HKDF output
+            types::hkdf_output_t output;
+            sha256_t::hkdf(shared_secret, hkdf_info, hkdf_salt, output);
+
+            // Check if we already have an existing session with this peer
+            bool is_new_session = false;
+            if (sid == std::nullopt) {
+                // Get a free session slot and save this new session
+                sid            = get_new_session_id();
+                is_new_session = true;
+            }
+
+            // Save the newly derived AES keys and IV to the tentative session slot
+            // Overwrite any tentative session that may have existed before
+            auto& session              = m_sessions[sid.value()];
+            session.peer_id            = peer;
+            session.tentative.is_valid = true;
+            session.tentative.keys     = aes_keys_t{
+                .send_iv     = output.r2i_iv,
+                .send_key    = output.r2i_key,
+                .receive_iv  = output.i2r_iv,
+                .receive_key = output.i2r_key,
+            };
+            if (is_new_session || replace_old_session) {
+                session.normal.state             = state_t::PENDING;
+                session.normal.is_initiator      = false;
+                session.normal.keys              = {};
+                session.normal.send_counter      = constants::SEND_COUNTER_STARTING_VALUE;
+                session.normal.sliding_window    = constants::SLIDING_WINDOW_STARTING_VALUE;
+                session.normal.peer_send_counter = 0;
+                session.normal.timestamp         = system_t::now_ms();
+            }
+
+            // Erase our local secrets after deriving the AES session keys
+            system_t::secure_memset(utils::get_byte_span(output));
+            system_t::secure_memset(utils::get_byte_span(shared_secret));
+
+            // Update the rate limit table with this peer
+            m_rate_limit.add_node_id(peer);
+
+            // Build the handshake response packet
+            const handshake_packet_t handshake_packet = {
+                .header =
+                    {
+                        .hop_count        = (config::STARTING_HOP_COUNT << constants::HOP_COUNT_BIT_POS),
+                        .frame_byte       = constants::HANDSHAKE_RESPONSE_PACKET_FRAME_BYTE,
+                        .sender_id_prefix = file_storage_t<filesystem_t>::get_prefix(m_device_identity.node_id),
+                        .target_id_prefix = file_storage_t<filesystem_t>::get_prefix(peer),
+                    },
+                .body =
+                    {
+                        .handshake_counter = m_device_identity.handshake_counter,
+                        .x25519_pub_key    = x25519.public_key,
+                        .ed25519_signature = ed25519_signature,
+                        .ed25519_pub_key   = m_device_identity.ed25519_pub_key,
+                    },
+            };
+
+            // Erase our X25519 secrets
+            system_t::secure_memset(utils::get_byte_span(x25519));
+
+            // Increment and save our handshake counter to our config file before transmission
+            m_device_identity.handshake_counter++;
+            m_config.filesystem.write(types::file_t::CONFIG,
+                                      {
+                                          reinterpret_cast<const uint8_t*>(&m_device_identity.handshake_counter),
+                                          sizeof(m_device_identity.handshake_counter),
+                                      },
+                                      offsetof(config_file_t, handshake_counter));
+
+            // Save the new handshake counter received for this peer to our contacts file before transmission
+            (void)m_file_storage.update_peer_handshake_counter(peer, body->handshake_counter);
+
+            // Transmit the handshake packet
+            transmit_packet(utils::get_byte_span(handshake_packet));
+
+            // TODO: Start the first data packet reception timer
+
+            return true;
+        }
+
+        // Builds and transmits a close packet
+        void send_close_packet(types::sid_t sid, types::close_reason_t reason) {
+            session_data_t& session = m_sessions[sid];
+
+            // Build the AAD for this transmission
+            const types::aes_aad_data_t aad = {
+                .frame_byte   = constants::SESSION_CLOSE_PACKET_FRAME_BYTE,
+                .sender_id    = m_device_identity.node_id,
+                .target_id    = session.peer_id,
+                .send_counter = session.normal.send_counter,
+            };
+
+            // Encrypt the close reason and form the auth tag
+            types::aes_auth_tag_t auth_tag         = {};
+            types::close_reason_t encrypted_reason = {};
+
+            aes_128_ccm_t::encrypt(
+                std::get<aes_keys_t>(session.normal.keys).send_key,
+                build_nonce(std::get<aes_keys_t>(session.normal.keys).send_iv, session.normal.send_counter),
+                aad,
+                auth_tag,
+                utils::get_byte_span(reason),
+                utils::get_byte_span(encrypted_reason));
+
+            // Type for the full close packet
+            struct [[__gnu__::__packed__]] close_packet_t {
+                packet::header_t header{};
+                packet::close_t  body{};
+            };
+            static_assert(sizeof(close_packet_t) == constants::CLOSE_FULL_PACKET_SIZE);
+
+            // Build the close packet
+            const close_packet_t close_packet = {
+                .header =
+                    {
+                        .hop_count        = (config::STARTING_HOP_COUNT << constants::HOP_COUNT_BIT_POS),
+                        .frame_byte       = constants::SESSION_CLOSE_PACKET_FRAME_BYTE,
+                        .sender_id_prefix = file_storage_t<filesystem_t>::get_prefix(m_device_identity.node_id),
+                        .target_id_prefix = file_storage_t<filesystem_t>::get_prefix(session.peer_id),
+                    },
+                .body =
+                    {
+                        .send_counter = session.normal.send_counter,
+                        .auth_tag     = auth_tag,
+                        .reason       = encrypted_reason,
+                    },
+            };
+
+            // No need to increment the send counter since the session is getting erased
+
+            // Transmit the close packet
+            transmit_packet(utils::get_byte_span(close_packet));
+        }
+
+        // Reports all pending messages as failed, erases the session state and calls the event sink
+        void on_session_close(types::sid_t sid, types::close_reason_t close_reason, bool is_pending_session) {
+            // Save used state locally since the session is going to be erased
+            const auto peer_id = m_sessions[sid].peer_id;
+            const auto pending = m_sessions[sid].pending_sent_messages;
+
+            // Stop any running timers and erase all state about this session
+            m_node_timer.end_session_timer(sid);
+            system_t::secure_memset(utils::get_byte_span(m_sessions[sid]));
+
+            // Report all messages waiting for confirmation as failed
+            for (types::msg_id_t i = 0; i < config::MAX_MESSAGES_SEND_ALLOWED; i++) {
+                if (pending[i].is_used) {
+                    // Inform the user through the sink that this pending message has failed to be confirmed
+                    m_config.event_sink(m_config.arg, event_t::MESSAGE_SEND_FAILED, msg_send_event_t{peer_id, i});
+                }
+            }
+
+            // Inform the user through the sink that the session has been closed
+            if (is_pending_session) {
+                m_config.event_sink(m_config.arg, event_t::SESSION_FAILED_TO_OPEN, types::node_id_t{peer_id});
+            } else {
+                m_config.event_sink(m_config.arg, event_t::SESSION_CLOSED, session_close_t{peer_id, close_reason});
+            }
+        }
+
+        // Handlers for the different packet types
+        [[nodiscard]] bool handler_handshake_initiate(std::span<const uint8_t> packet) {
+            const auto* header = packet::get_header_of(packet);
+
+            // Get the number of contacts we have saved that match the prefix of the sender
+            const uint32_t num_prefixes = m_file_storage.get_num_contacts_matching_prefix(header->sender_id_prefix);
+
+            // Iterate the contacts matching the prefix
+            for (uint32_t i = 0; i < num_prefixes; i++) {
+                // Get the full node ID for the given prefix
+                const auto contact = m_file_storage.get_full_id_from_prefix(header->sender_id_prefix, i);
+                if (contact == std::nullopt) {
+                    // Should be unreachable
+                    std::unreachable();
+                    continue;
+                }
+
+                // Rate limit, check handshake counter, public Ed25519 key and verify signature received
+                const auto& peer = contact.value();
+                if (!validate_handshake_initiate_packet(peer, packet)) {
+                    continue;
+                }
+
+                // Check if we have any existing session with this peer
+                const auto session_id = get_peer_session_id(peer.node_id);
+                if (session_id == std::nullopt) {
+                    // This is a handshake request for a new session from a node we don't have any previous session with
+                    // Generate our X25519 secret, get the HKDF output and our AES keys and transmit the handshake response
+                    if (!send_handshake_response_packet(peer.node_id, packet, std::nullopt)) {
+                        continue;
+                    }
+                    return true;
+                }
+
+                // We have an existing session (pending or established) with this peer
+                const auto& session = m_sessions[session_id.value()];
+                switch (session.normal.state) {
+                    case state_t::NONE:
+                        // Already handled above. Unreachable
+                        std::unreachable();
+                        break;
+
+                    case state_t::PENDING:
+                        if (session.normal.is_initiator) {
+                            // Peer sent a handshake initiation to us when we already sent ours to them
+                            // Handshake clash. We need the tiebreak to proceed
+                            const int ret = std::memcmp(m_device_identity.node_id.data(),
+                                                        peer.node_id.data(),
+                                                        m_device_identity.node_id.size());
+                            if (ret > 0) {
+                                // Our ID is higher. We have to build and send a response packet to our peer
+                                // and replace our old pending initiator session since we lost the tiebreak
+                                if (!send_handshake_response_packet(peer.node_id, packet, session_id.value(), true)) {
+                                    continue;
+                                }
+                            } else {
+                                // Our ID is lower. We ignore this initiation request
+                                // and they have to send a response packet to us.
+                                // Just update the rate limit with this peer
+                                m_rate_limit.add_node_id(peer.node_id);
+                            }
+                        } else {
+                            // Peer wants to replace a pending session with us
+                            if (!send_handshake_response_packet(peer.node_id, packet, session_id.value())) {
+                                continue;
+                            }
+                        }
+                        break;
+
+                    case state_t::ESTABLISHED:
+                        // Peer wants to replace an already established session with us
+                        if (!send_handshake_response_packet(peer.node_id, packet, session_id.value())) {
+                            continue;
+                        }
+                        break;
+                }
+                return true;
+            }
+
+            // All contacts matching the sender prefix fail all checks. Relay packet
+            return false;
+        }
+
+        [[nodiscard]] bool handler_handshake_response(std::span<const uint8_t> packet) {
+            const auto* header = packet::get_header_of(packet);
+            const auto* body   = packet::get_handshake_body(packet);
+
+            // Get the number of contacts we have saved that match the prefix of the sender
+            const uint32_t num_prefixes = m_file_storage.get_num_contacts_matching_prefix(header->sender_id_prefix);
+
+            // Iterate the contacts matching the prefix
+            for (uint32_t i = 0; i < num_prefixes; i++) {
+                // Get the full node ID for the given prefix
+                const auto contact = m_file_storage.get_full_id_from_prefix(header->sender_id_prefix, i);
+                if (contact == std::nullopt) {
+                    // Should be unreachable
+                    std::unreachable();
+                    continue;
+                }
+
+                // Handshake response packets are only valid to us from a given peer if we
+                // initiated a handshake and are in the pending state. The packet should be
+                // rejected without being processed at all if we are not in the right state.
+                // This also means we must have an existing session beforehand
+                const auto& peer       = contact.value();
+                const auto  session_id = get_peer_session_id(peer.node_id);
+                if (session_id == std::nullopt) {
+                    continue;
+                }
+
+                // Check our state and initiator status
+                auto& session = m_sessions[session_id.value()];
+                if ((session.normal.state != state_t::PENDING) || !session.normal.is_initiator) {
+                    continue;
+                }
+
+                // This handshake response packet arrives in the right state to us.
+                // We are free to proceed to validate the handshake response packet
+
+                // Check that the received handshake is greater than the one we have saved for this peer
+                if (body->handshake_counter <= peer.handshake_counter) {
+                    continue;
+                }
+
+                // Check that the derived node ID of the peer matches what we have stored
+                if (get_node_id(body->ed25519_pub_key) != peer.node_id) {
+                    continue;
+                }
+
+                // Construct the signature data for verification
+                const types::signed_responder_data_t signed_responder_data = {
+                    .frame_byte                  = constants::HANDSHAKE_RESPONSE_PACKET_FRAME_BYTE,
+                    .initiator_id                = m_device_identity.node_id,
+                    .responder_id                = peer.node_id,
+                    .initiator_handshake_counter = session.normal.starting_handshake_counter,
+                    .responder_handshake_counter = body->handshake_counter,
+                    .initiator_x25519_pub_key    = std::get<x25519_keys_t>(session.normal.keys).public_key,
+                    .responder_x25519_pub_key    = body->x25519_pub_key,
+                };
+
+                // Validate the received signature of the peer
+                if (!ed25519_t::verify_signature(
+                        body->ed25519_pub_key, utils::get_byte_span(signed_responder_data), body->ed25519_signature)) {
+                    continue;
+                }
+
+                // Derive our AES keys and IV since we can now get the shared secret
+                // Generate our X25519 key pair and derive the shared secret
+                types::x25519_key_t shared_secret;
+                if (!x25519_t::get_shared_secret(body->x25519_pub_key,
+                                                 std::get<x25519_keys_t>(session.normal.keys).private_key,
+                                                 shared_secret)) {
+                    // Invalid output from the keys
+                    continue;
+                }
+
+                // Derive our session keys and IVs since we now have the shared secret
+                const types::hkdf_info_t hkdf_info = {
+                    .info_string              = constants::BRIDGEHOP_HKDF_INFO_STR_ARRAY,
+                    .initiator_id             = m_device_identity.node_id,
+                    .responder_id             = peer.node_id,
+                    .initiator_x25519_pub_key = std::get<x25519_keys_t>(session.normal.keys).public_key,
+                    .responder_x25519_pub_key = body->x25519_pub_key,
+                };
+                const types::hkdf_salt_t hkdf_salt = {
+                    .initiator_handshake_counter = session.normal.starting_handshake_counter,
+                    .responder_handshake_counter = body->handshake_counter,
+                };
+
+                // Get the HKDF output
+                types::hkdf_output_t output;
+                sha256_t::hkdf(shared_secret, hkdf_info, hkdf_salt, output);
+
+                // Erase the X25519 keys and shared secret before proceeding
+                system_t::secure_memset(utils::get_byte_span(session.normal.keys));
+                system_t::secure_memset(utils::get_byte_span(shared_secret));
+
+                // Save the newly derived AES keys and IV to the normal session slot
+                // Erase any tentative session that may have existed before
+                session.tentative.is_valid    = false;
+                session.tentative.keys        = {};
+                session.normal.state          = state_t::ESTABLISHED;
+                session.normal.is_initiator   = true;
+                session.normal.send_counter   = constants::SEND_COUNTER_STARTING_VALUE;
+                session.normal.sliding_window = constants::SLIDING_WINDOW_STARTING_VALUE;
+                session.normal.timestamp      = system_t::now_ms();
+                session.normal.keys           = aes_keys_t{
+                    .send_iv     = output.i2r_iv,
+                    .send_key    = output.i2r_key,
+                    .receive_iv  = output.r2i_iv,
+                    .receive_key = output.r2i_key,
+                };
+                session.normal.peer_send_counter = 0;
+
+                // Erase our local secrets after deriving the session AES keys and IVs
+                system_t::secure_memset(utils::get_byte_span(output));
+
+                // Save the new handshake counter received for this peer to our contacts file before transmission
+                (void)m_file_storage.update_peer_handshake_counter(peer.node_id, body->handshake_counter);
+
+                // TODO: Start the idle session timer
+
+                // Inform the user through the sink that a session has been established with a peer
+                m_config.event_sink(m_config.arg, event_t::SESSION_OPENED, types::node_id_t{peer.node_id});
+
+                return true;
+            }
+
+            // All contacts matching the sender prefix fail all checks. Relay packet
+            return false;
+        }
+
+        [[nodiscard]] bool handler_message_data(std::span<const uint8_t> packet) {
+            const auto* header     = packet::get_header_of(packet);
+            const auto* body       = packet::get_message_body(packet);
+            const auto  ciphertext = packet::get_message_ciphertext(packet);
+
+            // TODO
+            (void)header;
+            (void)body;
+            (void)ciphertext;
+
+            // Inform the user through the sink that we have received a message
+            // m_config.event_sink(m_config.arg, event_t::MESSAGE_RECEIVED, msg_recv_data_t{peer, message});
+
+            return true;
+        }
+
+        [[nodiscard]] bool handler_message_ack(std::span<const uint8_t> packet) {
+            const auto* header = packet::get_header_of(packet);
+            const auto* body   = packet::get_message_ack_body(packet);
+
+            // TODO
+            (void)header;
+            (void)body;
+
+            // Inform the user through the sink that our previously sent message has been confirmed
+            // m_config.event_sink(m_config.arg, event_t::MESSAGE_SENT, msg_send_event_t{peer, msg_id});
+
+            return true;
+        }
+
+        [[nodiscard]] bool handler_session_close(std::span<const uint8_t> packet) {
+            const auto* header = packet::get_header_of(packet);
+            const auto* body   = packet::get_close_body(packet);
+
+            // TODO
+            (void)header;
+            (void)body;
+
+            // Inform the user through the sink that a session has been closed
+            // m_config.event_sink(m_config.arg, event_t::SESSION_CLOSED, session_close_t{peer, reason});
+
+            return true;
+        }
+
+        // Timer scheduler: Calculates the nearest timer deadline and sets the new timer timeout to that
+        void reschedule(types::sid_t sid) {
+            // TODO: Recalculate the new timer deadline
+            const uint32_t new_deadline = 0;
+
+            // Restart the timer with the newly calculated deadline
+            m_sessions[sid].timer = m_node_timer.start_session_timer(
+                sid,
+                [](void* arg, timer_handle_t timer_handle) {
+                    // Get the sessions object and take the mutex
+                    auto*                sessions = static_cast<session_t*>(arg);
+                    utils::scoped_lock_t lock(sessions->m_config.mutex);
+
+                    // Determine the session ID corresponding to this timer
+                    for (types::sid_t i = 0; i < config::MAX_ACTIVE_SESSIONS; i++) {
+                        const auto& timer = sessions->m_sessions[i].timer;
+                        if (timer.has_value() && (timer.value() == timer_handle)) {
+                            // Handle the timer expiry event and reschedule the timer if necessary
+                            if (sessions->on_timer_expiry(i)) {
+                                sessions->reschedule(i);
+                            }
+                            return;
+                        }
+                    }
+                },
+                this,
+                new_deadline);
+        }
+
+        // Handles the timer expiry event. Returns true if the session still exists after
+        // the event has been handled. false if the event caused the session to be closed
+        [[nodiscard]] bool on_timer_expiry(types::sid_t sid) {
+            // Update the timer handle for this session slot since the timer has expired
+            m_node_timer.free_session_timer_handle(sid);
+            m_sessions[sid].timer = std::nullopt;
+
+            // TODO: Figure out which session event fired and handle it
             (void)sid;
-            (void)reason;
+
+            return true;
         }
     };
 

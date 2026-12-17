@@ -29,6 +29,9 @@ set(CMAKE_C_FLAGS_RELEASE "-O3 -flto -DNDEBUG")
 set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
 set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE}")
 
+# Turn off CMake scanning for modules
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
 # Warnings
 function(bh_flags langs ids)
     string(REPLACE ";" "," ids_csv "${ids}")
@@ -61,8 +64,6 @@ add_compile_options(
 
 # Common to GCC and Clang, C++ only
 bh_flags(CXX "GNU;Clang"
-    -fno-exceptions
-    -fno-rtti
     -Wold-style-cast
     -Wnon-virtual-dtor
     -Woverloaded-virtual
@@ -174,7 +175,6 @@ add_custom_target(cppcheck
         --file-filter=${CMAKE_SOURCE_DIR}/bridgehop/utils/**
         --file-filter=${CMAKE_SOURCE_DIR}/host/test/src/**
         --file-filter=${CMAKE_SOURCE_DIR}/host/simulator/src/**
-        --output-file=${CMAKE_BINARY_DIR}/cppcheck_report.txt
         --output-file=${CMAKE_BINARY_DIR}/cppcheck_report.txt
         --checkers-report=${CMAKE_BINARY_DIR}/cppcheck_checks.txt
     COMMENT "Running static analysis..."
