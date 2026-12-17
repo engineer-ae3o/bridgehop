@@ -65,10 +65,10 @@ namespace fake {
     struct system_t {
         using tick_type_t = uint32_t;
 
-        static inline uint32_t now = 1000; // 0 is reserved by the library, so start above it
+        static inline uint32_t time_now_ms = 1000; // 0 is reserved by the library, so start above it
 
         static uint32_t now_ms() {
-            return now;
+            return time_now_ms;
         }
 
         static void secure_memset(std::span<uint8_t> bytes) {
@@ -79,7 +79,7 @@ namespace fake {
         }
 
         static void reset() {
-            now = 1000;
+            time_now_ms = 1000;
         }
     };
 
@@ -190,8 +190,8 @@ namespace fake {
     private:
         static void compute(const bhop::types::ed25519_key_t& pub,
                             std::span<const uint8_t>          data,
-                            bhop::types::ed25519_signature_t& out) {
-            const auto bytes = bhop::utils::get_byte_span(out);
+                            bhop::types::ed25519_signature_t& signature) {
+            auto bytes = bhop::utils::get_byte_span(signature);
             for (uint32_t i = 0; i < bytes.size(); i++) {
                 bytes[i] = detail::mix_byte(2000 + i, pub, data);
             }

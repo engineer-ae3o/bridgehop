@@ -7,8 +7,9 @@
 #include "utils/types.hpp"
 #include "utils/common.hpp"
 
-#include <concepts>
 #include <cstring>
+#include <utility>
+#include <concepts>
 
 
 namespace types = bhop::types;
@@ -42,14 +43,14 @@ TEST_CASE("an unknown error code gets the unknown name") {
 }
 
 TEST_CASE("ERR_OK is zero") {
-    CHECK(static_cast<uint8_t>(types::error_t::ERR_OK) == 0);
+    CHECK(std::to_underlying(types::error_t::ERR_OK) == 0);
 }
 
 TEST_CASE("close reasons match the spec codes (5.5)") {
-    CHECK(static_cast<uint8_t>(types::close_reason_t::CLOSED_BY_USER) == 0);
-    CHECK(static_cast<uint8_t>(types::close_reason_t::IDLE_TIMEOUT) == 1);
-    CHECK(static_cast<uint8_t>(types::close_reason_t::EVICTED_FOR_SPACE) == 2);
-    CHECK(static_cast<uint8_t>(types::close_reason_t::OTHER) == 3);
+    CHECK(std::to_underlying(types::close_reason_t::CLOSED_BY_USER) == 0);
+    CHECK(std::to_underlying(types::close_reason_t::IDLE_TIMEOUT) == 1);
+    CHECK(std::to_underlying(types::close_reason_t::EVICTED_FOR_SPACE) == 2);
+    CHECK(std::to_underlying(types::close_reason_t::OTHER) == 3);
 }
 
 TEST_CASE("ids and ids prefixes have the sizes from the spec") {
@@ -199,7 +200,7 @@ TEST_CASE("HKDF output is split key, iv, key, iv (spec 7.3)") {
 
     CHECK(output.i2r_key[0] == 0);
     CHECK(output.i2r_iv[0] == 16);
-    CHECK(output.r2i_key[0] == 28);
-    CHECK(output.r2i_iv[0] == 44);
-    CHECK(output.r2i_iv[11] == 55);
+    CHECK(output.r2i_key[0] == 16 + 12);
+    CHECK(output.r2i_iv[0] == 16 + 12 + 16);
+    CHECK(output.r2i_iv[11] == 16 + 12 + 16 + 11);
 }

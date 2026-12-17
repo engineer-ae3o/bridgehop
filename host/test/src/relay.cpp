@@ -126,7 +126,7 @@ TEST_CASE("a packet is heard again after it has left the cache") {
 
     CHECK_FALSE(
         bhop::utils::drop_or_cache_packet<fake::sha256_t>(packet, fixture.cache, fixture.debug_counter, fixture.salt));
-    fake::system_t::now += bhop::config::DEDUPE_CACHE_ENTRY_TIMEOUT_MS;
+    fake::system_t::time_now_ms += bhop::config::DEDUPE_CACHE_ENTRY_TIMEOUT_MS;
     CHECK_FALSE(
         bhop::utils::drop_or_cache_packet<fake::sha256_t>(packet, fixture.cache, fixture.debug_counter, fixture.salt));
 }

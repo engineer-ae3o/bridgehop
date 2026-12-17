@@ -164,7 +164,7 @@ TEST_CASE("a repeat is relayed again once the cache entry has expired") {
     REQUIRE(node.init() == err_t::ERR_OK);
 
     fake::transport_t::inject(make_foreign_packet(HOP_5, 1).span());
-    fake::system_t::now += bhop::config::DEDUPE_CACHE_ENTRY_TIMEOUT_MS;
+    fake::system_t::time_now_ms += bhop::config::DEDUPE_CACHE_ENTRY_TIMEOUT_MS;
     fake::transport_t::inject(make_foreign_packet(HOP_5, 1).span());
 
     CHECK(fake::timers_t::count == 2u);

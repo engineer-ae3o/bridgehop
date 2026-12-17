@@ -4,12 +4,11 @@
 
 #include "utils/common.hpp"
 
-#include <concepts>
 #include <span>
+#include <concepts>
 
 
 TEST_CASE("ceil_div rounds up") {
-    // ceil_div is consteval, so every call has to be a constant expression
     constexpr auto exact          = bhop::utils::ceil_div(10u, 5u);
     constexpr auto one_over       = bhop::utils::ceil_div(11u, 5u);
     constexpr auto smaller_than   = bhop::utils::ceil_div(1u, 8u);
@@ -57,11 +56,11 @@ TEST_CASE("get_byte_span works on arrays and structs") {
     var.fill(0x7E);
     CHECK(bhop::utils::get_byte_span(var).size() == 12u);
 
-    struct two_fields_t {
+    struct three_fields_t {
         uint8_t  a;
         uint8_t  b;
         uint16_t c;
     };
-    two_fields_t fields{};
-    CHECK(bhop::utils::get_byte_span(fields).size() == sizeof(two_fields_t));
+    three_fields_t fields{};
+    CHECK(bhop::utils::get_byte_span(fields).size() == sizeof(three_fields_t));
 }

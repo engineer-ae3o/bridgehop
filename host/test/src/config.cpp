@@ -50,7 +50,7 @@ TEST_CASE("intervals are not empty") {
 }
 
 TEST_CASE("timer budget is sessions plus pending relays") {
-    CHECK(cfg::MAX_TIMERS_PER_ACTIVE_NODES == cfg::MAX_ACTIVE_SESSIONS + cfg::MAX_PENDING_PACKETS_TO_RELAY);
+    CHECK(cfg::MAX_TIMERS_PER_ACTIVE_NODES == (cfg::MAX_ACTIVE_SESSIONS + cfg::MAX_PENDING_PACKETS_TO_RELAY));
     CHECK(cfg::MAX_TIMERS_PER_PASSIVE_NODES == cfg::MAX_PENDING_PACKETS_TO_RELAY);
 }
 

@@ -49,45 +49,45 @@ namespace helpers {
     } // namespace off
 
     // Small byte helpers (the platform is little endian, see platform.hpp)
-    inline uint32_t read_u32(std::span<const uint8_t> bytes, std::size_t offset) {
+    constexpr uint32_t read_u32(std::span<const uint8_t> bytes, std::size_t offset) {
         uint32_t value{};
         std::memcpy(&value, bytes.data() + offset, sizeof(value));
         return value;
     }
 
-    inline uint64_t read_u64(std::span<const uint8_t> bytes, std::size_t offset) {
+    constexpr uint64_t read_u64(std::span<const uint8_t> bytes, std::size_t offset) {
         uint64_t value{};
         std::memcpy(&value, bytes.data() + offset, sizeof(value));
         return value;
     }
 
-    inline void write_u32(uint8_t* destination, uint32_t value) {
+    constexpr void write_u32(uint8_t* destination, uint32_t value) {
         std::memcpy(destination, &value, sizeof(value));
     }
 
-    inline void write_u64(uint8_t* destination, uint64_t value) {
+    constexpr void write_u64(uint8_t* destination, uint64_t value) {
         std::memcpy(destination, &value, sizeof(value));
     }
 
-    inline node_id_t make_id(uint8_t fill) {
+    constexpr node_id_t make_id(uint8_t fill) {
         node_id_t node_id{};
         node_id.fill(fill);
         return node_id;
     }
 
-    inline bhop::types::node_id_prefix_t prefix_of(const node_id_t& node_id) {
+    constexpr bhop::types::node_id_prefix_t prefix_of(const node_id_t& node_id) {
         bhop::types::node_id_prefix_t prefix{};
         std::memcpy(prefix.data(), node_id.data(), prefix.size());
         return prefix;
     }
 
-    inline bhop::types::x25519_key_t read_key(std::span<const uint8_t> packet, std::size_t offset) {
+    constexpr bhop::types::x25519_key_t read_key(std::span<const uint8_t> packet, std::size_t offset) {
         bhop::types::x25519_key_t key{};
         std::memcpy(key.data(), packet.data() + offset, key.size());
         return key;
     }
 
-    inline bhop::types::ed25519_signature_t read_signature(std::span<const uint8_t> packet) {
+    constexpr bhop::types::ed25519_signature_t read_signature(std::span<const uint8_t> packet) {
         bhop::types::ed25519_signature_t signature{};
         std::memcpy(signature.R.data(), packet.data() + off::HS_SIG_R, signature.R.size());
         std::memcpy(signature.S.data(), packet.data() + off::HS_SIG_S, signature.S.size());
@@ -95,14 +95,14 @@ namespace helpers {
     }
 
     // Nonce = IV xor (8 zero bytes, then the counter little endian). Spec 7.3
-    inline bhop::types::aes_nonce_t make_nonce(bhop::types::aes_nonce_t aes_iv, uint32_t counter) {
+    constexpr bhop::types::aes_nonce_t make_nonce(bhop::types::aes_nonce_t aes_iv, uint32_t counter) {
         for (std::size_t i = 0; i < 4; i++) {
             aes_iv[8 + i] ^= static_cast<uint8_t>(counter >> (8 * i));
         }
         return aes_iv;
     }
 
-    inline uint8_t starting_hop_byte() {
+    constexpr uint8_t starting_hop_byte() {
         return static_cast<uint8_t>(bhop::config::STARTING_HOP_COUNT << bhop::constants::HOP_COUNT_BIT_POS);
     }
 
@@ -116,7 +116,7 @@ namespace helpers {
         }
     };
 
-    inline raw_packet_t copy_of(std::span<const uint8_t> packet) {
+    constexpr raw_packet_t copy_of(std::span<const uint8_t> packet) {
         raw_packet_t copy{};
         std::memcpy(copy.bytes.data(), packet.data(), packet.size());
         copy.size = packet.size();
@@ -124,11 +124,11 @@ namespace helpers {
     }
 
     // The i-th packet the library handed to the transport
-    inline raw_packet_t sent_packet(uint32_t index) {
+    constexpr raw_packet_t sent_packet(uint32_t index) {
         return copy_of(fake::transport_t::sent_packet(index));
     }
 
-    inline void
+    constexpr void
     write_header(raw_packet_t& packet, uint8_t frame_byte, const node_id_t& sender, const node_id_t& target) {
         packet.bytes[off::HOP_COUNT]  = starting_hop_byte();
         packet.bytes[off::FRAME_BYTE] = frame_byte;
@@ -137,7 +137,7 @@ namespace helpers {
     }
 
     // A packet that is addressed to nobody we know. Good for relay tests. `tag` makes packets differ.
-    inline raw_packet_t make_foreign_packet(uint8_t hop_byte, uint8_t tag, std::size_t size = 30) {
+    constexpr raw_packet_t make_foreign_packet(uint8_t hop_byte, uint8_t tag, std::size_t size = 30) {
         raw_packet_t packet{};
         packet.size                   = size;
         packet.bytes[off::HOP_COUNT]  = hop_byte;
@@ -148,7 +148,7 @@ namespace helpers {
         return packet;
     }
 
-    inline uint32_t count_sent_with_frame_byte(uint8_t frame_byte) {
+    constexpr uint32_t count_sent_with_frame_byte(uint8_t frame_byte) {
         uint32_t total = 0;
         for (uint32_t i = 0; i < fake::transport_t::sent_count; i++) {
             if (fake::transport_t::sent_packet(i)[off::FRAME_BYTE] == frame_byte) {
@@ -160,7 +160,7 @@ namespace helpers {
 
     // Identity
     // A full identity the way a node creates it on first boot (spec section 4)
-    inline bhop::active::config_file_t make_identity(uint8_t seed_byte) {
+    constexpr bhop::active::config_file_t make_identity(uint8_t seed_byte) {
         bhop::active::config_file_t identity{};
         identity.ed25519_seed.fill(seed_byte);
         fake::ed25519_t::get_pub_key_from_seed(identity.ed25519_seed, identity.ed25519_pub_key);
