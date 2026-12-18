@@ -7,6 +7,7 @@
 
 #include <array>
 
+
 namespace {
 
     using cache_t      = bhop::dedupe::cache_t<fake::system_t, 64>;

@@ -22,15 +22,25 @@ set(BRIDGEHOP_SANITIZER "" CACHE STRING
     "Sanitizer to enable (empty, address, undefined, thread)")
 set_property(CACHE BRIDGEHOP_SANITIZER PROPERTY STRINGS "" address undefined thread)
 
+# Turn off CMake scanning for modules
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
 # Build flags for the different build configurations
 set(CMAKE_C_FLAGS_DEBUG "-O0 -g3 -ggdb -DDEBUG")
-set(CMAKE_C_FLAGS_RELEASE "-O3 -flto -DNDEBUG")
+set(CMAKE_C_FLAGS_RELEASE "-O3 -DNDEBUG")
 
 set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
 set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE}")
 
-# Turn off CMake scanning for modules
-set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+# Enable link time optimization (if supported)
+include(CheckIPOSupported)
+check_ipo_supported(RESULT ipo_ok OUTPUT ipo_msg)
+
+if(ipo_ok)
+    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+else()
+    message(STATUS "IPO not supported: ${ipo_msg}")
+endif()
 
 # Warnings
 function(bh_flags langs ids)
@@ -60,6 +70,7 @@ add_compile_options(
     -Wunused-parameter
     -fstrict-overflow
     -fstrict-aliasing
+    -ffile-prefix-map=${CMAKE_SOURCE_DIR}=
 )
 
 # Common to GCC and Clang, C++ only

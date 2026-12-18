@@ -49,45 +49,46 @@ namespace helpers {
     } // namespace off
 
     // Small byte helpers (the platform is little endian, see platform.hpp)
-    constexpr uint32_t read_u32(std::span<const uint8_t> bytes, std::size_t offset) {
+    [[nodiscard]] constexpr uint32_t read_u32(std::span<const uint8_t> bytes, std::size_t offset) {
         uint32_t value{};
         std::memcpy(&value, bytes.data() + offset, sizeof(value));
         return value;
     }
 
-    constexpr uint64_t read_u64(std::span<const uint8_t> bytes, std::size_t offset) {
+    [[nodiscard]] constexpr uint64_t read_u64(std::span<const uint8_t> bytes, std::size_t offset) {
         uint64_t value{};
         std::memcpy(&value, bytes.data() + offset, sizeof(value));
         return value;
     }
 
-    constexpr void write_u32(uint8_t* destination, uint32_t value) {
+    constexpr void write_u32(void* destination, uint32_t value) {
         std::memcpy(destination, &value, sizeof(value));
     }
 
-    constexpr void write_u64(uint8_t* destination, uint64_t value) {
+    constexpr void write_u64(void* destination, uint64_t value) {
         std::memcpy(destination, &value, sizeof(value));
     }
 
-    constexpr node_id_t make_id(uint8_t fill) {
+    [[nodiscard]] constexpr node_id_t make_id(uint8_t fill) {
         node_id_t node_id{};
         node_id.fill(fill);
         return node_id;
     }
 
-    constexpr bhop::types::node_id_prefix_t prefix_of(const node_id_t& node_id) {
+    [[nodiscard]] constexpr bhop::types::node_id_prefix_t prefix_of(const node_id_t& node_id) {
         bhop::types::node_id_prefix_t prefix{};
         std::memcpy(prefix.data(), node_id.data(), prefix.size());
         return prefix;
     }
 
-    constexpr bhop::types::x25519_key_t read_key(std::span<const uint8_t> packet, std::size_t offset) {
+    [[nodiscard]] constexpr bhop::types::x25519_key_t read_x25519_key(std::span<const uint8_t> packet,
+                                                                      std::size_t              offset) {
         bhop::types::x25519_key_t key{};
         std::memcpy(key.data(), packet.data() + offset, key.size());
         return key;
     }
 
-    constexpr bhop::types::ed25519_signature_t read_signature(std::span<const uint8_t> packet) {
+    [[nodiscard]] constexpr bhop::types::ed25519_signature_t read_signature(std::span<const uint8_t> packet) {
         bhop::types::ed25519_signature_t signature{};
         std::memcpy(signature.R.data(), packet.data() + off::HS_SIG_R, signature.R.size());
         std::memcpy(signature.S.data(), packet.data() + off::HS_SIG_S, signature.S.size());
@@ -95,15 +96,11 @@ namespace helpers {
     }
 
     // Nonce = IV xor (8 zero bytes, then the counter little endian). Spec 7.3
-    constexpr bhop::types::aes_nonce_t make_nonce(bhop::types::aes_nonce_t aes_iv, uint32_t counter) {
+    [[nodiscard]] constexpr bhop::types::aes_nonce_t make_nonce(bhop::types::aes_nonce_t aes_iv, uint32_t counter) {
         for (std::size_t i = 0; i < 4; i++) {
             aes_iv[8 + i] ^= static_cast<uint8_t>(counter >> (8 * i));
         }
         return aes_iv;
-    }
-
-    constexpr uint8_t starting_hop_byte() {
-        return static_cast<uint8_t>(bhop::config::STARTING_HOP_COUNT << bhop::constants::HOP_COUNT_BIT_POS);
     }
 
     // A packet in a plain buffer
@@ -116,28 +113,26 @@ namespace helpers {
         }
     };
 
-    constexpr raw_packet_t copy_of(std::span<const uint8_t> packet) {
+    // Get the i-th packet the library handed to the transport
+    [[nodiscard]] constexpr raw_packet_t sent_packet(uint32_t index) {
+        const auto   packet = fake::transport_t::sent_packet(index);
         raw_packet_t copy{};
         std::memcpy(copy.bytes.data(), packet.data(), packet.size());
         copy.size = packet.size();
         return copy;
     }
 
-    // The i-th packet the library handed to the transport
-    constexpr raw_packet_t sent_packet(uint32_t index) {
-        return copy_of(fake::transport_t::sent_packet(index));
-    }
-
+    // Write the starting hop count, frame byte, sender and target ID prefixes into the header of a packet
     constexpr void
     write_header(raw_packet_t& packet, uint8_t frame_byte, const node_id_t& sender, const node_id_t& target) {
-        packet.bytes[off::HOP_COUNT]  = starting_hop_byte();
+        packet.bytes[off::HOP_COUNT]  = bhop::config::STARTING_HOP_COUNT << bhop::constants::HOP_COUNT_BIT_POS;
         packet.bytes[off::FRAME_BYTE] = frame_byte;
         std::memcpy(&packet.bytes[off::SENDER_PREFIX], sender.data(), bhop::constants::NODE_ID_PREFIX_LEN_BYTES);
         std::memcpy(&packet.bytes[off::TARGET_PREFIX], target.data(), bhop::constants::NODE_ID_PREFIX_LEN_BYTES);
     }
 
     // A packet that is addressed to nobody we know. Good for relay tests. `tag` makes packets differ.
-    constexpr raw_packet_t make_foreign_packet(uint8_t hop_byte, uint8_t tag, std::size_t size = 30) {
+    [[nodiscard]] constexpr raw_packet_t make_foreign_packet(uint8_t hop_byte, uint8_t tag, std::size_t size = 30) {
         raw_packet_t packet{};
         packet.size                   = size;
         packet.bytes[off::HOP_COUNT]  = hop_byte;
@@ -148,7 +143,8 @@ namespace helpers {
         return packet;
     }
 
-    constexpr uint32_t count_sent_with_frame_byte(uint8_t frame_byte) {
+    // Get the number of packets "sent" with the given frame byte
+    [[nodiscard]] constexpr uint32_t count_sent_with_frame_byte(uint8_t frame_byte) {
         uint32_t total = 0;
         for (uint32_t i = 0; i < fake::transport_t::sent_count; i++) {
             if (fake::transport_t::sent_packet(i)[off::FRAME_BYTE] == frame_byte) {
@@ -160,7 +156,7 @@ namespace helpers {
 
     // Identity
     // A full identity the way a node creates it on first boot (spec section 4)
-    constexpr bhop::active::config_file_t make_identity(uint8_t seed_byte) {
+    [[nodiscard]] constexpr bhop::active::config_file_t make_identity(uint8_t seed_byte) {
         bhop::active::config_file_t identity{};
         identity.ed25519_seed.fill(seed_byte);
         fake::ed25519_t::get_pub_key_from_seed(identity.ed25519_seed, identity.ed25519_pub_key);
@@ -191,6 +187,7 @@ namespace helpers {
         static void sink(void* arg, bhop::active::event_t type, bhop::active::event_data_t data) {
             auto* log = static_cast<event_log_t*>(arg);
             if (log->count >= log->records.size()) {
+                FAIL("log records full");
                 return;
             }
 
@@ -225,7 +222,7 @@ namespace helpers {
                 case bhop::active::event_t::MESSAGE_RECEIVED: {
                     const auto& received = std::get<bhop::active::msg_recv_data_t>(data);
                     record.peer          = received.first;
-                    record.data_len      = std::min(received.second.size(), record.data.size());
+                    record.data_len      = received.second.size();
                     std::memcpy(record.data.data(), received.second.data(), record.data_len);
                     break;
                 }
@@ -275,7 +272,7 @@ namespace helpers {
         }
 
         // Handshake: the peer is the initiator
-        raw_packet_t build_initiation(const node_id_t& target, uint64_t counter) {
+        [[nodiscard]] raw_packet_t build_initiation(const node_id_t& target, uint64_t counter) {
             m_initiator_counter = counter;
             fake::x25519_t::generate_keys(m_x_pub, m_x_priv);
 
@@ -292,16 +289,17 @@ namespace helpers {
         // The node answered our initiation. Derive the keys the way an initiator does.
         void finish_as_initiator(std::span<const uint8_t> response, const node_id_t& responder_id) {
             m_responder_counter                             = read_u64(response, off::HS_COUNTER);
-            const bhop::types::x25519_key_t responder_x_pub = read_key(response, off::HS_X25519);
+            const bhop::types::x25519_key_t responder_x_pub = read_x25519_key(response, off::HS_X25519);
             derive_keys(m_identity.node_id, responder_id, m_x_pub, responder_x_pub, true);
         }
 
         // Handshake: the peer is the responder
         // `initiation` is the packet the node sent us. Returns our handshake response.
-        raw_packet_t respond_to(std::span<const uint8_t> initiation, const node_id_t& initiator_id, uint64_t counter) {
+        [[nodiscard]] raw_packet_t
+        respond_to(std::span<const uint8_t> initiation, const node_id_t& initiator_id, uint64_t counter) {
             m_initiator_counter                             = read_u64(initiation, off::HS_COUNTER);
             m_responder_counter                             = counter;
-            const bhop::types::x25519_key_t initiator_x_pub = read_key(initiation, off::HS_X25519);
+            const bhop::types::x25519_key_t initiator_x_pub = read_x25519_key(initiation, off::HS_X25519);
             fake::x25519_t::generate_keys(m_x_pub, m_x_priv);
 
             const bhop::types::signed_responder_data_t signed_data = {
@@ -318,7 +316,7 @@ namespace helpers {
         }
 
         // Sealed packets (data, ack, close)
-        raw_packet_t
+        [[nodiscard]] raw_packet_t
         seal(uint8_t frame_byte, const node_id_t& target, uint32_t counter, std::span<const uint8_t> plaintext) const {
             raw_packet_t packet{};
             packet.size = bhop::constants::DATA_PACKET_METADATA_SIZE + plaintext.size();
@@ -342,17 +340,18 @@ namespace helpers {
             return packet;
         }
 
-        raw_packet_t build_data(const node_id_t& target, uint32_t counter, std::span<const uint8_t> message) const {
+        [[nodiscard]] raw_packet_t
+        build_data(const node_id_t& target, uint32_t counter, std::span<const uint8_t> message) const {
             return seal(0x01, target, counter, message);
         }
 
         // `confirmed_tag` is the 8 byte tag of the data packet being confirmed
-        raw_packet_t
+        [[nodiscard]] raw_packet_t
         build_ack(const node_id_t& target, uint32_t counter, std::span<const uint8_t> confirmed_tag) const {
             return seal(0x31, target, counter, confirmed_tag);
         }
 
-        raw_packet_t build_close(const node_id_t& target, uint32_t counter, uint8_t reason) const {
+        [[nodiscard]] raw_packet_t build_close(const node_id_t& target, uint32_t counter, uint8_t reason) const {
             const std::array<uint8_t, 1> plaintext = {reason};
             return seal(0x41, target, counter, plaintext);
         }

@@ -12,7 +12,7 @@ namespace {
 
     constexpr uint32_t INTERVAL_MS = bhop::config::RATE_LIMIT_INTERVAL_MS;
 
-    bhop::types::node_id_t make_id(uint8_t fill) {
+    consteval bhop::types::node_id_t make_id(uint8_t fill) {
         bhop::types::node_id_t node_id{};
         node_id.fill(fill);
         return node_id;

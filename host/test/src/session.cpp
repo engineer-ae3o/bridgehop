@@ -89,7 +89,7 @@ namespace {
 
         // Moves time forward and lets every timer run, like the real timer would over that time
         void advance_time(uint32_t time_ms) {
-            fake::system_t::now += time_ms;
+            fake::system_t::time_now_ms += time_ms;
             fake::timers_t::fire_all();
         }
     };
@@ -148,7 +148,7 @@ TEST_CASE("open sends a signed handshake initiation and leaves the session pendi
 
     SUBCASE("header") {
         CHECK(packet.size == 146u);
-        CHECK(packet.bytes[off::HOP_COUNT] == helpers::starting_hop_byte());
+        CHECK(packet.bytes[off::HOP_COUNT] == bhop::config::STARTING_HOP_COUNT << bhop::constants::HOP_COUNT_BIT_POS);
         CHECK(packet.bytes[off::FRAME_BYTE] == 0x11);
         CHECK(std::memcmp(&packet.bytes[off::SENDER_PREFIX], fixture.identity.node_id.data(), 4) == 0);
         CHECK(std::memcmp(&packet.bytes[off::TARGET_PREFIX], peer.node_id().data(), 4) == 0);
@@ -163,7 +163,7 @@ TEST_CASE("open sends a signed handshake initiation and leaves the session pendi
             .initiator_id                = fixture.identity.node_id,
             .responder_id                = peer.node_id(),
             .initiator_handshake_counter = 1,
-            .initiator_x25519_pub_key    = helpers::read_key(packet.span(), off::HS_X25519),
+            .initiator_x25519_pub_key    = helpers::read_x25519_key(packet.span(), off::HS_X25519),
         };
         CHECK(fake::ed25519_t::verify_signature(fixture.identity.ed25519_pub_key,
                                                 bhop::utils::get_byte_span(signed_data),
@@ -211,12 +211,12 @@ TEST_CASE("opening a session when the table is full evicts the oldest session") 
     fixture_t fixture(helpers::make_identity(0x11));
 
     for (uint32_t i = 0; i < bhop::config::MAX_ACTIVE_SESSIONS; i++) {
-        fake::system_t::now += 10;
+        fake::system_t::time_now_ms += 10;
         REQUIRE(fixture.sessions.open(helpers::make_id(static_cast<uint8_t>(0x80 + i))) == err_t::ERR_OK);
     }
     REQUIRE(fixture.events.count == 0u);
 
-    fake::system_t::now += 10;
+    fake::system_t::time_now_ms += 10;
     REQUIRE(fixture.sessions.open(helpers::make_id(0xF0)) == err_t::ERR_OK);
 
     // The first one was the oldest. It was pending, so the application hears that it failed to open
@@ -283,7 +283,7 @@ TEST_CASE("send on an established session") {
 
     SUBCASE("packet layout (spec 5.3)") {
         CHECK(packet.size == 22u + HELLO.size());
-        CHECK(packet.bytes[off::HOP_COUNT] == helpers::starting_hop_byte());
+        CHECK(packet.bytes[off::HOP_COUNT] == bhop::config::STARTING_HOP_COUNT << bhop::constants::HOP_COUNT_BIT_POS);
         CHECK(packet.bytes[off::FRAME_BYTE] == 0x01);
         CHECK(std::memcmp(&packet.bytes[off::SENDER_PREFIX], ours.data(), 4) == 0);
         CHECK(std::memcmp(&packet.bytes[off::TARGET_PREFIX], peer.node_id().data(), 4) == 0);
@@ -431,7 +431,7 @@ TEST_CASE("a handshake initiation from a contact is answered") {
 
     SUBCASE("response layout") {
         CHECK(response.size == 146u);
-        CHECK(response.bytes[off::HOP_COUNT] == helpers::starting_hop_byte());
+        CHECK(response.bytes[off::HOP_COUNT] == bhop::config::STARTING_HOP_COUNT << bhop::constants::HOP_COUNT_BIT_POS);
         CHECK(response.bytes[off::FRAME_BYTE] == 0x21);
         CHECK(std::memcmp(&response.bytes[off::SENDER_PREFIX], fixture.identity.node_id.data(), 4) == 0);
         CHECK(std::memcmp(&response.bytes[off::TARGET_PREFIX], peer.node_id().data(), 4) == 0);
@@ -445,8 +445,8 @@ TEST_CASE("a handshake initiation from a contact is answered") {
             .responder_id                = fixture.identity.node_id,
             .initiator_handshake_counter = 1,
             .responder_handshake_counter = helpers::read_u64(response.span(), off::HS_COUNTER),
-            .initiator_x25519_pub_key    = helpers::read_key(initiation.span(), off::HS_X25519),
-            .responder_x25519_pub_key    = helpers::read_key(response.span(), off::HS_X25519),
+            .initiator_x25519_pub_key    = helpers::read_x25519_key(initiation.span(), off::HS_X25519),
+            .responder_x25519_pub_key    = helpers::read_x25519_key(response.span(), off::HS_X25519),
         };
         CHECK(fake::ed25519_t::verify_signature(fixture.identity.ed25519_pub_key,
                                                 bhop::utils::get_byte_span(signed_data),
@@ -554,12 +554,12 @@ TEST_CASE("initiations from one peer are rate limited and counters never go back
         CHECK(fixture.sent() == 1u);
     }
     SUBCASE("a higher counter is accepted once the interval has passed") {
-        fake::system_t::now += bhop::config::RATE_LIMIT_INTERVAL_MS;
+        fake::system_t::time_now_ms += bhop::config::RATE_LIMIT_INTERVAL_MS;
         CHECK(fixture.sessions.is_packet_for_us(peer.build_initiation(fixture.our_id(), 2).span()));
         CHECK(fixture.sent() == 2u);
     }
     SUBCASE("an old counter is refused even after the interval") {
-        fake::system_t::now += bhop::config::RATE_LIMIT_INTERVAL_MS;
+        fake::system_t::time_now_ms += bhop::config::RATE_LIMIT_INTERVAL_MS;
         CHECK_FALSE(fixture.sessions.is_packet_for_us(peer.build_initiation(fixture.our_id(), 1).span()));
         CHECK(fixture.sent() == 1u);
     }
@@ -1149,7 +1149,7 @@ TEST_CASE("traffic keeps a session from going idle") {
     fixture_t fixture(helpers::make_identity(0x11));
     (void)establish_as_initiator(fixture, peer);
 
-    fake::system_t::now += bhop::config::SESSION_IDLE_TIMEOUT_MS - 1000;
+    fake::system_t::time_now_ms += bhop::config::SESSION_IDLE_TIMEOUT_MS - 1000;
     REQUIRE(fixture.sessions.is_packet_for_us(peer.build_data(fixture.our_id(), 1, HELLO).span()));
 
     // More than an idle timeout since the handshake, less than one since the last packet
