@@ -1,6 +1,6 @@
 // Tests for active/node.hpp
 // The node owns the lifecycle (init, identity, contacts) and the locking, and forwards the rest to the session code.
-// Session behaviour itself is tested in test_session.cpp. Here we only check what the node adds on top.
+// Session behaviour itself is tested in test/src/session.cpp. Here we only check what the node adds on top.
 
 #include "platform.hpp"
 #include "helpers.hpp"
@@ -32,7 +32,7 @@ namespace {
 
     constexpr std::array<uint8_t, 3> MESSAGE = {1, 2, 3};
 
-    config_t make_config(event_log_t& events, bool is_first_boot = true) {
+    constexpr config_t make_config(event_log_t& events, bool is_first_boot = true) {
         config_t config{};
         config.is_first_boot = is_first_boot;
         config.event_sink    = event_log_t::sink;
@@ -41,7 +41,7 @@ namespace {
     }
 
     // The n-th distinct ID
-    bhop::types::node_id_t make_numbered_id(uint32_t n) {
+    constexpr bhop::types::node_id_t make_numbered_id(uint32_t n) {
         bhop::types::node_id_t node_id{};
         node_id[0] = static_cast<uint8_t>(n);
         node_id[1] = static_cast<uint8_t>(n >> 8);

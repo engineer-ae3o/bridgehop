@@ -70,7 +70,6 @@ add_compile_options(
     -Wunused-parameter
     -fstrict-overflow
     -fstrict-aliasing
-    -ffile-prefix-map=${CMAKE_SOURCE_DIR}=
 )
 
 # Common to GCC and Clang, C++ only

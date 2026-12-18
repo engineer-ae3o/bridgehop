@@ -14,6 +14,7 @@
 
 #include <span>
 #include <array>
+#include <ranges>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -114,10 +115,10 @@ namespace helpers {
     };
 
     // Get the i-th packet the library handed to the transport
-    [[nodiscard]] constexpr raw_packet_t sent_packet(uint32_t index) {
+    [[nodiscard]] inline raw_packet_t sent_packet(uint32_t index) {
         const auto   packet = fake::transport_t::sent_packet(index);
-        raw_packet_t copy{};
-        std::memcpy(copy.bytes.data(), packet.data(), packet.size());
+        raw_packet_t copy;
+        std::ranges::copy_n(packet.data(), static_cast<long>(packet.size()), copy.bytes.data());
         copy.size = packet.size();
         return copy;
     }

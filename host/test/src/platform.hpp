@@ -32,7 +32,7 @@ namespace fake {
 
     namespace detail {
 
-        inline void feed(uint64_t& hash, std::span<const uint8_t> bytes) {
+        constexpr void feed(uint64_t& hash, std::span<const uint8_t> bytes) {
             for (uint8_t byte : bytes) {
                 hash ^= byte;
                 hash *= 0x100000001b3ULL;
@@ -41,11 +41,11 @@ namespace fake {
 
         // Makes one output byte (lane) out of up to 4 input byte ranges
         // NOLINTBEGIN(readability-identifier-length)
-        inline uint8_t mix_byte(uint32_t                 lane,
-                                std::span<const uint8_t> a,
-                                std::span<const uint8_t> b = {},
-                                std::span<const uint8_t> c = {},
-                                std::span<const uint8_t> d = {})
+        constexpr uint8_t mix_byte(uint32_t                 lane,
+                                   std::span<const uint8_t> a,
+                                   std::span<const uint8_t> b = {},
+                                   std::span<const uint8_t> c = {},
+                                   std::span<const uint8_t> d = {})
         // NOLINTEND(readability-identifier-length)
         {
             uint64_t hash = 0xcbf29ce484222325ULL ^ ((lane + 1) * 0x9E3779B97F4A7C15ULL);
@@ -71,7 +71,7 @@ namespace fake {
             return time_now_ms;
         }
 
-        static void secure_memset(std::span<uint8_t> bytes) {
+        static constexpr void secure_memset(std::span<uint8_t> bytes) {
             volatile uint8_t* ptr = bytes.data();
             for (std::size_t i = 0; i < bytes.size(); i++) {
                 ptr[i] = 0;
@@ -114,22 +114,28 @@ namespace fake {
 
     // sha256 + hkdf
     struct sha256_t {
-        static void
+        static constexpr void
         hash(std::span<const uint8_t> data, std::span<const uint8_t> salt, bhop::types::sha256_digest_t& digest) {
             for (uint32_t i = 0; i < digest.size(); i++) {
                 digest[i] = detail::mix_byte(i, salt, data);
             }
         }
 
-        static void hkdf(const bhop::types::x25519_key_t& ikm,
-                         const bhop::types::hkdf_info_t&  info,
-                         const bhop::types::hkdf_salt_t&  salt,
-                         bhop::types::hkdf_output_t&      output) {
+        static constexpr void hkdf(const bhop::types::x25519_key_t& ikm,
+                                   const bhop::types::hkdf_info_t&  info,
+                                   const bhop::types::hkdf_salt_t&  salt,
+                                   bhop::types::hkdf_output_t&      output) {
             const auto out = bhop::utils::get_byte_span(output);
             for (uint32_t i = 0; i < out.size(); i++) {
                 out[i] =
                     detail::mix_byte(1000 + i, bhop::utils::get_byte_span(salt), ikm, bhop::utils::get_byte_span(info));
             }
+        }
+
+        static constexpr auto get_hash(std::span<const uint8_t> data, std::span<const uint8_t> salt) {
+            bhop::types::sha256_digest_t digest;
+            hash(data, salt, digest);
+            return digest;
         }
     };
 
@@ -138,16 +144,16 @@ namespace fake {
     struct x25519_t {
         static inline bool force_all_zero_secret = false;
 
-        static void generate_keys(bhop::types::x25519_key_t& pub, bhop::types::x25519_key_t& priv) {
+        static constexpr void generate_keys(bhop::types::x25519_key_t& pub, bhop::types::x25519_key_t& priv) {
             rng_t::get(priv);
             for (std::size_t i = 0; i < pub.size(); i++) {
                 pub[i] = static_cast<uint8_t>(priv[i] ^ 0xA5);
             }
         }
 
-        static bool get_shared_secret(const bhop::types::x25519_key_t& peer_pub,
-                                      const bhop::types::x25519_key_t& my_priv,
-                                      bhop::types::x25519_key_t&       secret) {
+        static constexpr bool get_shared_secret(const bhop::types::x25519_key_t& peer_pub,
+                                                const bhop::types::x25519_key_t& my_priv,
+                                                bhop::types::x25519_key_t&       secret) {
             bool all_zero = true;
             for (std::size_t i = 0; i < secret.size(); i++) {
                 secret[i] = peer_pub[i] ^ my_priv[i] ^ 0xA5U;
@@ -165,32 +171,33 @@ namespace fake {
 
     // ed25519: public = seed ^ 0x3C. The signature is a function of (public key, data).
     struct ed25519_t {
-        static void get_pub_key_from_seed(const bhop::types::ed25519_seed_t& seed, bhop::types::ed25519_key_t& pub) {
+        static constexpr void get_pub_key_from_seed(const bhop::types::ed25519_seed_t& seed,
+                                                    bhop::types::ed25519_key_t&        pub) {
             for (std::size_t i = 0; i < pub.size(); i++) {
                 pub[i] = static_cast<uint8_t>(seed[i] ^ 0x3C);
             }
         }
 
-        static void generate_signature(const bhop::types::ed25519_seed_t& seed,
-                                       std::span<const uint8_t>           data,
-                                       bhop::types::ed25519_signature_t&  signature) {
+        static constexpr void generate_signature(const bhop::types::ed25519_seed_t& seed,
+                                                 std::span<const uint8_t>           data,
+                                                 bhop::types::ed25519_signature_t&  signature) {
             bhop::types::ed25519_key_t pub{};
             get_pub_key_from_seed(seed, pub);
             compute(pub, data, signature);
         }
 
-        static bool verify_signature(const bhop::types::ed25519_key_t&       pub,
-                                     std::span<const uint8_t>                data,
-                                     const bhop::types::ed25519_signature_t& signature) {
+        static constexpr bool verify_signature(const bhop::types::ed25519_key_t&       pub,
+                                               std::span<const uint8_t>                data,
+                                               const bhop::types::ed25519_signature_t& signature) {
             bhop::types::ed25519_signature_t expected{};
             compute(pub, data, expected);
             return std::memcmp(&expected, &signature, sizeof(expected)) == 0;
         }
 
     private:
-        static void compute(const bhop::types::ed25519_key_t& pub,
-                            std::span<const uint8_t>          data,
-                            bhop::types::ed25519_signature_t& signature) {
+        static constexpr void compute(const bhop::types::ed25519_key_t& pub,
+                                      std::span<const uint8_t>          data,
+                                      bhop::types::ed25519_signature_t& signature) {
             auto bytes = bhop::utils::get_byte_span(signature);
             for (uint32_t i = 0; i < bytes.size(); i++) {
                 bytes[i] = detail::mix_byte(2000 + i, pub, data);
@@ -200,22 +207,22 @@ namespace fake {
 
     // aes-128-ccm: xor keystream + a tag over (key, nonce, aad, plaintext). 8 byte tag.
     struct aes_t {
-        static void encrypt(const bhop::types::aes_key_t&      key,
-                            const bhop::types::aes_nonce_t&    nonce,
-                            const bhop::types::aes_aad_data_t& aad,
-                            bhop::types::aes_auth_tag_t&       tag,
-                            std::span<const uint8_t>           plaintext,
-                            std::span<uint8_t>                 ciphertext) {
+        static constexpr void encrypt(const bhop::types::aes_key_t&      key,
+                                      const bhop::types::aes_nonce_t&    nonce,
+                                      const bhop::types::aes_aad_data_t& aad,
+                                      bhop::types::aes_auth_tag_t&       tag,
+                                      std::span<const uint8_t>           plaintext,
+                                      std::span<uint8_t>                 ciphertext) {
             apply_keystream(key, nonce, plaintext, ciphertext);
             make_tag(key, nonce, aad, plaintext, tag);
         }
 
-        static bool decrypt(const bhop::types::aes_key_t&      key,
-                            const bhop::types::aes_nonce_t&    nonce,
-                            const bhop::types::aes_aad_data_t& aad,
-                            const bhop::types::aes_auth_tag_t& tag,
-                            std::span<uint8_t>                 plaintext,
-                            std::span<const uint8_t>           ciphertext) {
+        static constexpr bool decrypt(const bhop::types::aes_key_t&      key,
+                                      const bhop::types::aes_nonce_t&    nonce,
+                                      const bhop::types::aes_aad_data_t& aad,
+                                      const bhop::types::aes_auth_tag_t& tag,
+                                      std::span<uint8_t>                 plaintext,
+                                      std::span<const uint8_t>           ciphertext) {
             apply_keystream(key, nonce, ciphertext, plaintext);
             bhop::types::aes_auth_tag_t expected;
             make_tag(key, nonce, aad, plaintext.first(ciphertext.size()), expected);
@@ -223,21 +230,21 @@ namespace fake {
         }
 
     private:
-        static void apply_keystream(const bhop::types::aes_key_t&   key,
-                                    const bhop::types::aes_nonce_t& nonce,
-                                    std::span<const uint8_t>        input,
-                                    std::span<uint8_t>              output) {
+        static constexpr void apply_keystream(const bhop::types::aes_key_t&   key,
+                                              const bhop::types::aes_nonce_t& nonce,
+                                              std::span<const uint8_t>        input,
+                                              std::span<uint8_t>              output) {
             for (std::size_t i = 0; i < input.size(); i++) {
                 output[i] =
                     static_cast<uint8_t>(input[i] ^ key[i % key.size()] ^ nonce[i % nonce.size()] ^ ((i * 31) + 7));
             }
         }
 
-        static void make_tag(const bhop::types::aes_key_t&      key,
-                             const bhop::types::aes_nonce_t&    nonce,
-                             const bhop::types::aes_aad_data_t& aad,
-                             std::span<const uint8_t>           plaintext,
-                             bhop::types::aes_auth_tag_t&       tag) {
+        static constexpr void make_tag(const bhop::types::aes_key_t&      key,
+                                       const bhop::types::aes_nonce_t&    nonce,
+                                       const bhop::types::aes_aad_data_t& aad,
+                                       std::span<const uint8_t>           plaintext,
+                                       bhop::types::aes_auth_tag_t&       tag) {
             for (uint32_t i = 0; i < tag.size(); i++) {
                 tag[i] = detail::mix_byte(3000 + i, key, nonce, bhop::utils::get_byte_span(aad), plaintext);
             }

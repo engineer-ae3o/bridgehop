@@ -2285,7 +2285,7 @@ namespace doctest {
 #define DOCTEST_DEFINE_DECORATOR(name, type, def)                                                                      \
     struct name {                                                                                                      \
         type data;                                                                                                     \
-        name(type in = def) noexcept : data(in) {                                                                      \
+        name(type in = (def)) noexcept : data(in) {                                                                    \
         }                                                                                                              \
         void fill(detail::TestCase& state) const noexcept {                                                            \
             state.DOCTEST_CAT(m_, name) = data;                                                                        \
@@ -2340,8 +2340,9 @@ namespace doctest {
                 } catch (const T& ex) {
                     res = m_translateFunction(ex);
                     return true;
+                    // NOLINTNEXTLINE(bugprone-empty-catch)
                 } catch (...) {
-                } // NOLINT(bugprone-empty-catch)
+                }
 #endif                                  // DOCTEST_CONFIG_NO_EXCEPTIONS
                 static_cast<void>(res); // to silence -Wunused-parameter
                 return false;

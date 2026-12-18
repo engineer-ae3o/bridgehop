@@ -71,6 +71,8 @@ TEST_CASE("the debug counter") {
     }
     SUBCASE("is reset by deinit") {
         REQUIRE(node.init() == err_t::ERR_OK);
+
+        // Node sees the same packet twice, drops the second time and increments the debug counter
         fake::transport_t::inject(make_foreign_packet(HOP_5, 1).span());
         fake::transport_t::inject(make_foreign_packet(HOP_5, 1).span());
         REQUIRE(node.get_debug_counter().value() == 1u);
@@ -86,16 +88,16 @@ TEST_CASE("a new packet is relayed after a delay with its hop count lowered") {
     fake::reset_all();
     node_t node(config_t{});
     REQUIRE(node.init() == err_t::ERR_OK);
-    const auto packet = make_foreign_packet(0xA5, 1); // reserved bits 0xA, hop count 5
 
+    constexpr auto packet = make_foreign_packet(0xA5, 1); // reserved bits 0xA, hop count 5
     fake::transport_t::inject(packet.span());
 
     CHECK(fake::timers_t::count == 1u);
     CHECK(fake::transport_t::sent_count == 0u);
 
     fake::timers_t::fire_all();
-
     REQUIRE(fake::transport_t::sent_count == 1u);
+
     const auto sent = helpers::sent_packet(0);
     REQUIRE(sent.size == packet.size);
     CHECK(sent.bytes[0] == 0xA4);
@@ -144,6 +146,7 @@ TEST_CASE("the same packet with a different hop count is a repeat") {
     fake::transport_t::inject(make_foreign_packet(0x09, 1).span());
     fake::transport_t::inject(make_foreign_packet(0x03, 1).span());
 
+    // Only one pending packet timer should be started
     CHECK(fake::timers_t::count == 1u);
 }
 
@@ -207,13 +210,15 @@ TEST_CASE("when every relay slot is busy the packet is dropped and can be relaye
     }
     REQUIRE(fake::timers_t::count == bhop::config::MAX_PENDING_PACKETS_TO_RELAY);
 
-    // No slot left: this one is dropped
+    // No slot left: this one should be dropped and not added to the cache
     const auto extra = make_foreign_packet(HOP_5, 100);
     fake::transport_t::inject(extra.span());
     CHECK(fake::timers_t::count == bhop::config::MAX_PENDING_PACKETS_TO_RELAY);
 
     // The node must have forgotten it, so hearing it again after a slot frees up relays it
     REQUIRE(fake::timers_t::fire_first());
+    CHECK(fake::timers_t::count == (bhop::config::MAX_PENDING_PACKETS_TO_RELAY - 1));
+
     fake::transport_t::inject(extra.span());
     CHECK(fake::timers_t::count == bhop::config::MAX_PENDING_PACKETS_TO_RELAY);
     CHECK(fake::transport_t::sent_count == 1u);

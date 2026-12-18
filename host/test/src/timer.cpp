@@ -9,15 +9,8 @@
 
 namespace {
 
-    using passive_timer_t = bhop::node_timer_t<fake::mutex_t, fake::timers_t, fake::transport_t, false>;
     using active_timer_t  = bhop::node_timer_t<fake::mutex_t, fake::timers_t, fake::transport_t, true>;
-
-    struct passive_fixture_t {
-        fake::mutex_t     mutex;
-        fake::timers_t    timers;
-        fake::transport_t transport;
-        passive_timer_t   node_timer{mutex, timers, transport};
-    };
+    using passive_timer_t = bhop::node_timer_t<fake::mutex_t, fake::timers_t, fake::transport_t, false>;
 
     struct active_fixture_t {
         fake::mutex_t     mutex;
@@ -26,8 +19,15 @@ namespace {
         active_timer_t    node_timer{mutex, timers, transport};
     };
 
+    struct passive_fixture_t {
+        fake::mutex_t     mutex;
+        fake::timers_t    timers;
+        fake::transport_t transport;
+        passive_timer_t   node_timer{mutex, timers, transport};
+    };
+
     // packet[i] == i, except byte 0 which is the hop byte
-    consteval std::array<uint8_t, 20> make_packet(uint8_t hop_byte) {
+    consteval auto make_packet(uint8_t hop_byte) {
         std::array<uint8_t, 20> packet{};
         for (std::size_t i = 0; i < packet.size(); i++) {
             packet[i] = static_cast<uint8_t>(i);
