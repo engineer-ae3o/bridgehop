@@ -75,7 +75,7 @@ TEST_CASE("first boot creates an identity and saves it (spec 4)") {
     const auto node_id = node.get_our_node_id();
     REQUIRE(node_id.has_value());
 
-    bhop::active::config_file_t stored{};
+    bhop::active::config_file_t stored;
     std::memcpy(&stored, fake::filesystem_t::contents(bhop::types::file_t::CONFIG).data(), sizeof(stored));
 
     // Handshake counter starts at 1
