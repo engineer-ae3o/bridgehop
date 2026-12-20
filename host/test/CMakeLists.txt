@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 4.0)
 
 set(SRCS
+    # Unit Tests
     src/relay.cpp
     src/timer.cpp
     src/cache.cpp
@@ -10,7 +11,7 @@ set(SRCS
     src/common.cpp
     src/config.cpp
     src/runner.cpp
-    # src/session.cpp
+    src/session.cpp
     src/platform.cpp
     src/constants.cpp
     src/rate_limit.cpp
@@ -19,6 +20,9 @@ set(SRCS
     src/ossl_crypto.cpp
     src/active_types.cpp
     src/passive_node.cpp
+
+    # Integration Tests
+    src/integration.cpp
 )
 
 set(INC

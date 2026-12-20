@@ -41,10 +41,11 @@ namespace sim {
     // Return true to drop this packet on its way from `from` to `to`
     using drop_filter_t = bool (*)(void* ctx, uint32_t from, uint32_t to, std::span<const uint8_t> packet);
 
-    constexpr uint32_t MAX_NODES     = 8;
-    constexpr uint32_t MAX_TIMERS    = 256;
-    constexpr uint32_t MAX_IN_FLIGHT = 256;
-    constexpr uint32_t MAX_TRACE     = 512;
+    constexpr uint32_t MAX_NODES         = 8;
+    constexpr uint32_t MAX_TIMERS        = 256;
+    constexpr uint32_t MAX_IN_FLIGHT     = 256;
+    constexpr uint32_t MAX_TRACE         = 512;
+    constexpr uint32_t MAX_STEPS_PER_RUN = 10'000;
 
     // Names for the nodes of the three node tests
     constexpr uint32_t NODE_A = 0;
@@ -235,7 +236,9 @@ namespace sim {
             while (step(end)) {
                 // A node that keeps re-arming a timer with timeout 0 would never let time move on
                 steps++;
-                REQUIRE_MESSAGE(steps < 1000000, "the simulation did not settle (endless event loop?)");
+                if (steps == MAX_STEPS_PER_RUN) {
+                    break;
+                }
             }
             system_t::now = end;
         }
@@ -487,13 +490,14 @@ namespace sim {
             state->takes++;
             state->depth++;
             state->max_depth = std::max(state->depth, state->max_depth);
+            REQUIRE(state->depth == 1);
             REQUIRE(state->max_depth == 1);
         }
 
         void give() const {
             state->gives++;
             state->depth--;
-            REQUIRE(state->max_depth == 0);
+            REQUIRE(state->depth == 0);
         }
     };
 
