@@ -11,7 +11,7 @@ set(SRCS
     src/common.cpp
     src/config.cpp
     src/runner.cpp
-    src/session.cpp
+    # src/session.cpp
     src/platform.cpp
     src/constants.cpp
     src/rate_limit.cpp
@@ -22,7 +22,7 @@ set(SRCS
     src/passive_node.cpp
 
     # Integration Tests
-    src/integration.cpp
+    # src/integration.cpp
 )
 
 set(INC

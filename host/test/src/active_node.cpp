@@ -79,8 +79,7 @@ TEST_CASE("first boot creates an identity and saves it (spec 4)") {
     std::memcpy(&stored, fake::filesystem_t::contents(bhop::types::file_t::CONFIG).data(), sizeof(stored));
 
     // Handshake counter starts at 1
-    const uint64_t counter = stored.handshake_counter;
-    CHECK(counter == 1u);
+    CHECK(stored.handshake_counter == 1u);
 
     // Public key comes from the seed
     bhop::types::ed25519_key_t expected_pub_key{};

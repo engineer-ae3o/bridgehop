@@ -387,7 +387,7 @@ namespace helpers {
     private:
         bhop::active::config_file_t m_identity{};
 
-        // Ephemeral key pair of the handshake in progress
+        // Ephemeral key pair of an handshake in progress
         bhop::types::x25519_key_t m_x_pub{};
         bhop::types::x25519_key_t m_x_priv{};
 
