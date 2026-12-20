@@ -7,8 +7,6 @@
 //   SHA-256  "abc"
 //   HKDF     the library's own layout, derived with RFC 5869 by hand as well as by the library
 //   AES-CCM  the library's AAD layout, 12 byte nonce, 8 byte tag, data of 5, 1 and 233 bytes
-//
-// If one of these fails, the wrapper is wrong, not the protocol.
 
 #include "ossl_crypto.hpp"
 

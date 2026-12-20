@@ -468,11 +468,14 @@ namespace fake {
             take_count++;
             depth++;
             max_depth = std::max(depth, max_depth);
+            REQUIRE(depth == 1);
+            REQUIRE(max_depth == 1);
         }
 
         void give() {
             give_count++;
             depth--;
+            REQUIRE(depth == 0);
         }
 
         static bool is_locked() {
