@@ -1,7 +1,7 @@
 #pragma once
 
 // OpenSSL backed implementations of the crypto platform concepts.
-// Needs OpenSSL 1.1.1 or newer (tested against the 3.x API docs). Link with -lcrypto.
+// Needs OpenSSL 1.1.1 or newer (tested against the 3.x API docs).
 //
 //   sha256_t              hash (salt, then data) and HKDF-SHA256
 //   x25519_t<rng_t>       key generation takes its private key from rng_t, so a test can make it deterministic

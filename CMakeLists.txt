@@ -148,6 +148,7 @@ set_target_properties(${BUILD_ELF_NAME} PROPERTIES
 # Process and link the BridgeHop library
 add_subdirectory(bridgehop/)
 target_link_libraries(${BUILD_ELF_NAME} PUBLIC bridgehop)
+target_link_options(${BUILD_ELF_NAME} PUBLIC -lcrypto)
 
 # Process and link the BridgeHop simulator
 if(RUN_SIMULATOR)

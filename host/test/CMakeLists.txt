@@ -16,6 +16,7 @@ set(SRCS
     src/rate_limit.cpp
     src/filesystem.cpp
     src/active_node.cpp
+    src/ossl_crypto.cpp
     src/active_types.cpp
     src/passive_node.cpp
 )
