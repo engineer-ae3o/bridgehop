@@ -1,6 +1,6 @@
 // Tests for active/node.hpp
 // The node owns the lifecycle (init, identity, contacts) and the locking, and forwards the rest to the session code.
-// Session behaviour itself is tested in test/src/session.cpp. Here we only check what the node adds on top.
+// Session behaviour itself is tested in tests/src/session.cpp. Here we only check what the node adds on top.
 
 #include "platform.hpp"
 #include "helpers.hpp"

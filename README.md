@@ -78,7 +78,7 @@ Running the test executable prints the two node sizes for the current build.
 | Path | What it is |
 |---|---|
 | `bridgehop/` | The protocol library and the spec. Header only. Has its own README. |
-| `tests/` | Unit tests, integration tests and the simulated network. |
+| `tests/` | Unit tests, integration tests and the simulated network. Has its own README. |
 | `tests/doctest/` | The doctest test framework, copied into the repository. |
 | `main.cpp` | Test entry point. Contains a minimal stand-in platform and prints the node sizes. |
 | `CMakeLists.txt`, `CMakePresets.json` | Build setup, warnings, sanitizers, format and analysis targets. |
@@ -92,11 +92,15 @@ Running the test executable prints the two node sizes for the current build.
 
 ## 7. Tests
 
+The details are in `tests/README.md`.
+
 The tests are in `tests/src/`, one file per part of the library. They use doctest.
 
 **Unit tests** check one part at a time: constants and configuration, packet layouts, the duplicate cache, the relay logic, timers, the rate limit, the filesystem and contact storage, and the active and passive nodes themselves.
 
-**Test platform.** `tests/src/platform.hpp` implements every interface the library asks for. The cryptography is done by OpenSSL (`ossl_crypto.hpp`). The test platform is also what shows that the library works with any platform that satisfies the interfaces.
+**Fake platform.** `tests/src/platform.hpp` implements every interface the library asks for with fakes. The "cryptography" in it is not real. It is fast, repeatable and sensitive to every input byte, which is all the library logic needs. The fake clock, timers and radio do nothing on their own: the test moves time and fires timers by hand.
+
+**Real cryptography.** `tests/src/ossl_crypto.hpp` implements the crypto interfaces with OpenSSL. `ossl_crypto.cpp` checks it against known answers from the RFCs and an independent implementation. The integration tests use it, so the simulated nodes do real handshakes and real encryption.
 
 **Simulated network.** `tests/src/sim_world.hpp` builds a small world in software: a virtual clock, a queue of events (timers and packets in flight) and a radio medium that connects nodes. Time only moves when the test says so. Packets are delivered later, never from inside the call that sent them, as on a real radio. Nothing is shared between nodes except the clock and the random number generator, so a test can use any number of nodes. The integration tests use it to run whole networks.
 
