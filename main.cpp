@@ -196,18 +196,13 @@ using active_t = bhop::active::node_t<stateful_t,
 using passive_t = bhop::passive::node_t<stateful_t, stateful_t, stateful_t, stateless_t, stateless_t, stateless_t>;
 
 
-int main(int argc, char** argv) {
+int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
     // Get the raw sizes of each node
     std::println("Active node: {}B ({}KB)", sizeof(active_t), bhop::utils::ceil_div(sizeof(active_t), 1024u));
     std::println("Passive node: {}B ({}KB)", sizeof(passive_t), bhop::utils::ceil_div(sizeof(passive_t), 1024u));
 
-    // Unit and Integration tests
 #ifdef BUILD_TESTS
-    if (int ret = test::runner(argc, argv); ret != 0) {
-        return ret;
-    }
-#else
-    (void)argc;
-    (void)argv;
+    // Unit and Integration tests
+    return test::runner(argc, argv);
 #endif
 }

@@ -63,6 +63,7 @@ namespace ossl {
         // Aborts the test if an OpenSSL call that must work did not
         inline void must(bool ok, const char* what) {
             if (!ok) {
+                // cppcheck-suppress constStatement
                 FAIL("OpenSSL call failed: ", what);
             }
         }

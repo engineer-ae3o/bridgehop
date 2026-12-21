@@ -32,14 +32,10 @@ set(CMAKE_C_FLAGS_RELEASE "-O3 -DNDEBUG")
 set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
 set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE}")
 
-# Enable link time optimization (if supported)
-include(CheckIPOSupported)
-check_ipo_supported(RESULT ipo_ok OUTPUT ipo_msg)
-
-if(ipo_ok)
-    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
-else()
-    message(STATUS "IPO not supported: ${ipo_msg}")
+# Enable link time optimization
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+    add_compile_options(-flto=auto)
+    add_link_options(-flto=auto)
 endif()
 
 # Warnings
@@ -148,7 +144,6 @@ set_target_properties(${BUILD_ELF_NAME} PROPERTIES
 # Process and link the BridgeHop library
 add_subdirectory(bridgehop/)
 target_link_libraries(${BUILD_ELF_NAME} PUBLIC bridgehop)
-target_link_options(${BUILD_ELF_NAME} PUBLIC -lcrypto)
 
 # Process and link the BridgeHop test suite
 if(BUILD_TESTS)
@@ -177,7 +172,7 @@ add_custom_target(cppcheck
         --file-filter=${CMAKE_SOURCE_DIR}/bridgehop/active/**
         --file-filter=${CMAKE_SOURCE_DIR}/bridgehop/passive/**
         --file-filter=${CMAKE_SOURCE_DIR}/bridgehop/utils/**
-        --file-filter=${CMAKE_SOURCE_DIR}/host/test/src/**
+        --file-filter=${CMAKE_SOURCE_DIR}/tests/src/**
         --output-file=${CMAKE_BINARY_DIR}/cppcheck_report.txt
         --checkers-report=${CMAKE_BINARY_DIR}/cppcheck_checks.txt
     COMMENT "Running static analysis..."
