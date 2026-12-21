@@ -32,25 +32,25 @@ namespace ossl {
     namespace detail {
 
         struct pkey_free_t {
-            void operator()(EVP_PKEY* key) const {
+            static void operator()(EVP_PKEY* key) {
                 EVP_PKEY_free(key);
             }
         };
 
         struct pkey_ctx_free_t {
-            void operator()(EVP_PKEY_CTX* ctx) const {
+            static void operator()(EVP_PKEY_CTX* ctx) {
                 EVP_PKEY_CTX_free(ctx);
             }
         };
 
         struct md_ctx_free_t {
-            void operator()(EVP_MD_CTX* ctx) const {
+            static void operator()(EVP_MD_CTX* ctx) {
                 EVP_MD_CTX_free(ctx);
             }
         };
 
         struct cipher_ctx_free_t {
-            void operator()(EVP_CIPHER_CTX* ctx) const {
+            static void operator()(EVP_CIPHER_CTX* ctx) {
                 EVP_CIPHER_CTX_free(ctx);
             }
         };
@@ -63,11 +63,11 @@ namespace ossl {
         // Aborts the test if an OpenSSL call that must work did not
         inline void must(bool ok, const char* what) {
             if (!ok) {
-                FAIL("OpenSSL call failed: " << what);
+                FAIL("OpenSSL call failed: ", what);
             }
         }
 
-        // OpenSSL does not like a null pointer with length 0 in a few places
+        // OpenSSL does not like a null pointer with length 0
         inline const uint8_t* non_null(std::span<const uint8_t> bytes) {
             static const uint8_t placeholder = 0;
             return bytes.empty() ? &placeholder : bytes.data();

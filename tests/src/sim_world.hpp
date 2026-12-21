@@ -47,11 +47,6 @@ namespace sim {
     constexpr uint32_t MAX_TRACE         = 512;
     constexpr uint32_t MAX_STEPS_PER_RUN = 10'000;
 
-    // Names for the nodes of the three node tests
-    constexpr uint32_t NODE_A = 0;
-    constexpr uint32_t NODE_P = 1;
-    constexpr uint32_t NODE_B = 2;
-
     struct system_t {
         using tick_type_t = uint32_t;
 

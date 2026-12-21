@@ -27,8 +27,8 @@ set(SRCS
 
 set(INC
     ../
-    ./doctest/
-    ../../bridgehop/
+    doctest/
+    ../bridgehop/
 )
 
 # Create tests library
