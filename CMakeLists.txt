@@ -150,16 +150,9 @@ add_subdirectory(bridgehop/)
 target_link_libraries(${BUILD_ELF_NAME} PUBLIC bridgehop)
 target_link_options(${BUILD_ELF_NAME} PUBLIC -lcrypto)
 
-# Process and link the BridgeHop simulator
-if(RUN_SIMULATOR)
-add_subdirectory(host/simulator/)
-target_compile_definitions(${BUILD_ELF_NAME} PUBLIC RUN_SIMULATOR)
-target_link_libraries(${BUILD_ELF_NAME} PUBLIC simulator)
-endif()
-
 # Process and link the BridgeHop test suite
 if(BUILD_TESTS)
-add_subdirectory(host/test/)
+add_subdirectory(tests/)
 target_compile_definitions(${BUILD_ELF_NAME} PUBLIC BUILD_TESTS)
 target_link_libraries(${BUILD_ELF_NAME} PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,tests>")
 endif()
@@ -185,7 +178,6 @@ add_custom_target(cppcheck
         --file-filter=${CMAKE_SOURCE_DIR}/bridgehop/passive/**
         --file-filter=${CMAKE_SOURCE_DIR}/bridgehop/utils/**
         --file-filter=${CMAKE_SOURCE_DIR}/host/test/src/**
-        --file-filter=${CMAKE_SOURCE_DIR}/host/simulator/src/**
         --output-file=${CMAKE_BINARY_DIR}/cppcheck_report.txt
         --checkers-report=${CMAKE_BINARY_DIR}/cppcheck_checks.txt
     COMMENT "Running static analysis..."
