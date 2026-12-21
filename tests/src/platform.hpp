@@ -30,7 +30,7 @@
 
 namespace fake {
 
-    namespace detail {
+    namespace {
 
         constexpr void feed(uint64_t& hash, std::span<const uint8_t> bytes) {
             for (uint8_t byte : bytes) {
@@ -59,7 +59,7 @@ namespace fake {
             return static_cast<uint8_t>(hash);
         }
 
-    } // namespace detail
+    } // namespace
 
     // system: millisecond clock and secure wipe. Set `now` yourself to "move" time.
     struct system_t {
@@ -117,7 +117,7 @@ namespace fake {
         static constexpr void
         hash(std::span<const uint8_t> data, std::span<const uint8_t> salt, bhop::types::sha256_digest_t& digest) {
             for (uint32_t i = 0; i < digest.size(); i++) {
-                digest[i] = detail::mix_byte(i, salt, data);
+                digest[i] = mix_byte(i, salt, data);
             }
         }
 
@@ -127,8 +127,7 @@ namespace fake {
                                    bhop::types::hkdf_output_t&      output) {
             const auto out = bhop::utils::get_byte_span(output);
             for (uint32_t i = 0; i < out.size(); i++) {
-                out[i] =
-                    detail::mix_byte(1000 + i, bhop::utils::get_byte_span(salt), ikm, bhop::utils::get_byte_span(info));
+                out[i] = mix_byte(1000 + i, bhop::utils::get_byte_span(salt), ikm, bhop::utils::get_byte_span(info));
             }
         }
 
@@ -200,7 +199,7 @@ namespace fake {
                                       bhop::types::ed25519_signature_t& signature) {
             auto bytes = bhop::utils::get_byte_span(signature);
             for (uint32_t i = 0; i < bytes.size(); i++) {
-                bytes[i] = detail::mix_byte(2000 + i, pub, data);
+                bytes[i] = mix_byte(2000 + i, pub, data);
             }
         }
     };
@@ -246,7 +245,7 @@ namespace fake {
                                        std::span<const uint8_t>           plaintext,
                                        bhop::types::aes_auth_tag_t&       tag) {
             for (uint32_t i = 0; i < tag.size(); i++) {
-                tag[i] = detail::mix_byte(3000 + i, key, nonce, bhop::utils::get_byte_span(aad), plaintext);
+                tag[i] = mix_byte(3000 + i, key, nonce, bhop::utils::get_byte_span(aad), plaintext);
             }
         }
     };

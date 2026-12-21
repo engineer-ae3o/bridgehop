@@ -141,7 +141,8 @@ namespace bhop::types {
 
     struct [[__gnu__::__packed__]] hkdf_info_t {
         // Protocol and version info string
-        std::array<uint8_t, constants::BRIDGEHOP_HKDF_INFO_STR.size()> info_string{};
+        std::array<uint8_t, constants::BRIDGEHOP_HKDF_INFO_STR.size()> info_string =
+            constants::BRIDGEHOP_HKDF_INFO_STR_ARRAY;
         // Node IDs of peers
         types::node_id_t initiator_id{};
         types::node_id_t responder_id{};

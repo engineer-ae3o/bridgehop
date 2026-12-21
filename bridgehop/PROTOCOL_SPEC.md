@@ -27,6 +27,8 @@ Delivery is best-effort. A message is a single packet, and messages are independ
 
 **Message.** The data the application gives the library to send to one peer. A message is carried by exactly one data packet.
 
+**Ed25519 Seed.** The 32-byte Ed25519 private key as defined in RFC 8032, section 5.1.5."
+
 ## 2. Node roles
 
 **Passive node.** Relays only. It has no identity and no keys. When it hears a packet it has not seen before, it lowers the hop count, waits a random time and sends the packet again.
