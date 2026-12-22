@@ -7,9 +7,9 @@
 #include "utils/cache.hpp"
 
 #include <span>
-#include <cstring>
 #include <cstddef>
 #include <cstdint>
+#include <algorithm>
 
 
 namespace bhop::utils {
@@ -31,7 +31,7 @@ namespace bhop::utils {
 
         // The packet ID is the first 8 bytes of the SHA256 of the entire payload excluding the hop count byte
         types::packet_id_t packet_id;
-        std::memcpy(packet_id.data(), digest.data(), packet_id.size());
+        std::ranges::copy_n(digest.data(), packet_id.size(), packet_id.data());
 
         return packet_id;
     }

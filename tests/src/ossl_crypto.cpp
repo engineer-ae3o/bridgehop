@@ -11,9 +11,9 @@
 #include "ossl_crypto.hpp"
 
 #include <array>
-#include <ranges>
 #include <cstdint>
 #include <cstring>
+#include <algorithm>
 
 
 namespace {
@@ -232,8 +232,8 @@ TEST_CASE("hkdf matches the reference output") {
     static_assert(sizeof(output) == HKDF_OUT.size());
 
     ikm = HKDF_IKM;
-    std::memcpy(&salt, HKDF_SALT.data(), sizeof(salt));
-    std::memcpy(&info, HKDF_INFO.data(), sizeof(info));
+    std::ranges::copy_n(HKDF_SALT.data(), sizeof(salt), reinterpret_cast<uint8_t*>(&salt));
+    std::ranges::copy_n(HKDF_INFO.data(), sizeof(info), reinterpret_cast<uint8_t*>(&info));
 
     ossl::sha256_t::hkdf(ikm, info, salt, output);
 
@@ -246,8 +246,8 @@ TEST_CASE("hkdf output depends on every input") {
     bhop::types::hkdf_info_t   info{};
     bhop::types::hkdf_output_t reference{};
 
-    std::memcpy(&salt, HKDF_SALT.data(), sizeof(salt));
-    std::memcpy(&info, HKDF_INFO.data(), sizeof(info));
+    std::ranges::copy_n(HKDF_SALT.data(), sizeof(salt), reinterpret_cast<uint8_t*>(&salt));
+    std::ranges::copy_n(HKDF_INFO.data(), sizeof(info), reinterpret_cast<uint8_t*>(&info));
 
     ossl::sha256_t::hkdf(ikm, info, salt, reference);
 
@@ -384,7 +384,7 @@ namespace {
     bhop::types::aes_aad_data_t ccm_aad() {
         static_assert(sizeof(bhop::types::aes_aad_data_t) == CCM_AAD.size());
         bhop::types::aes_aad_data_t aad{};
-        std::memcpy(&aad, CCM_AAD.data(), sizeof(aad));
+        std::ranges::copy_n(CCM_AAD.data(), sizeof(aad), reinterpret_cast<uint8_t*>(&aad));
         return aad;
     }
 
@@ -402,7 +402,7 @@ namespace {
         // Decrypt of the reference gives the plaintext back
         std::array<uint8_t, 233>    plain{};
         bhop::types::aes_auth_tag_t reference_tag{};
-        std::memcpy(reference_tag.data(), kat.tag.data(), reference_tag.size());
+        std::ranges::copy_n(kat.tag.data(), reference_tag.size(), reference_tag.data());
         CHECK(ossl::aes_t::decrypt(CCM_KEY,
                                    CCM_NONCE,
                                    aad,
@@ -415,15 +415,15 @@ namespace {
 } // namespace
 
 TEST_CASE("aes-ccm matches the reference for a 5 byte message") {
-    check_ccm_vector({CCM_PT_1, CCM_CT_1, CCM_TAG_1});
+    check_ccm_vector({.plaintext = CCM_PT_1, .ciphertext = CCM_CT_1, .tag = CCM_TAG_1});
 }
 
 TEST_CASE("aes-ccm matches the reference for a 1 byte message") {
-    check_ccm_vector({CCM_PT_2, CCM_CT_2, CCM_TAG_2});
+    check_ccm_vector({.plaintext = CCM_PT_2, .ciphertext = CCM_CT_2, .tag = CCM_TAG_2});
 }
 
 TEST_CASE("aes-ccm matches the reference for the largest message (233 bytes)") {
-    check_ccm_vector({CCM_PT_3, CCM_CT_3, CCM_TAG_3});
+    check_ccm_vector({.plaintext = CCM_PT_3, .ciphertext = CCM_CT_3, .tag = CCM_TAG_3});
 }
 
 TEST_CASE("aes-ccm decrypt rejects anything that was changed") {
@@ -431,7 +431,8 @@ TEST_CASE("aes-ccm decrypt rejects anything that was changed") {
     bhop::types::aes_key_t      key   = CCM_KEY;
     bhop::types::aes_nonce_t    nonce = CCM_NONCE;
     bhop::types::aes_auth_tag_t tag{};
-    std::memcpy(tag.data(), CCM_TAG_1.data(), tag.size());
+
+    std::ranges::copy_n(CCM_TAG_1.data(), tag.size(), tag.data());
     std::array<uint8_t, 5> ciphertext = CCM_CT_1;
     std::array<uint8_t, 5> plain{};
 

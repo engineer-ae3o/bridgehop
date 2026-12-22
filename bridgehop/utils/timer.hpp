@@ -10,9 +10,9 @@
 #include <span>
 #include <array>
 #include <variant>
-#include <cstring>
 #include <cstddef>
 #include <optional>
+#include <algorithm>
 
 
 namespace bhop {
@@ -50,7 +50,7 @@ namespace bhop {
             for (auto& slot : m_pending_packets) {
                 if (slot.timer == std::nullopt) {
                     // Copy the packet into our local storage
-                    std::memcpy(slot.packet.data(), packet.data(), packet.size());
+                    std::ranges::copy_n(packet.data(), packet.size(), slot.packet.data());
                     // Decrement the packet's hop count
                     slot.packet[0]--;
                     // Get the packet's size and start the relay timer

@@ -5,6 +5,7 @@
 #include "active/filesystem.hpp"
 
 #include <cstring>
+#include <algorithm>
 
 
 namespace {
@@ -77,7 +78,7 @@ TEST_CASE("add_contact") {
             CHECK(file[i] == 0x77); // node ID
         }
         uint64_t counter = 0xFF;
-        std::memcpy(&counter, file.data() + 13, sizeof(counter));
+        std::ranges::copy_n(file.data() + 13, sizeof(counter), reinterpret_cast<uint8_t*>(&counter));
         CHECK(counter == 0u);
     }
     SUBCASE("puts the next contact in the next slot") {
@@ -157,7 +158,8 @@ TEST_CASE("update_peer_handshake_counter") {
         CHECK(counter_in_ram == 7u);
 
         uint64_t counter_in_file = 0;
-        std::memcpy(&counter_in_file, contacts_file().data() + 13, sizeof(counter_in_file));
+        std::ranges::copy_n(
+            contacts_file().data() + 13, sizeof(counter_in_file), reinterpret_cast<uint8_t*>(&counter_in_file));
         CHECK(counter_in_file == 7u);
     }
     SUBCASE("keeps the contact") {

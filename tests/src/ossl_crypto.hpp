@@ -23,8 +23,8 @@
 #include <memory>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <utility>
+#include <algorithm>
 
 
 namespace ossl {
@@ -211,8 +211,8 @@ namespace ossl {
             must(EVP_DigestSign(ctx.get(), raw.data(), &raw_len, non_null(data), data.size()) == 1, "EVP_DigestSign");
             must(raw_len == raw.size(), "Ed25519 signature length");
 
-            std::memcpy(signature.R.data(), raw.data(), signature.R.size());
-            std::memcpy(signature.S.data(), raw.data() + signature.R.size(), signature.S.size());
+            std::ranges::copy_n(raw.data(), signature.R.size(), signature.R.data());
+            std::ranges::copy_n(raw.data() + signature.R.size(), signature.S.size(), signature.S.data());
         }
 
         static bool verify_signature(const bhop::types::ed25519_key_t&       pub,
@@ -229,8 +229,8 @@ namespace ossl {
             }
 
             std::array<uint8_t, 64> raw{};
-            std::memcpy(raw.data(), signature.R.data(), signature.R.size());
-            std::memcpy(raw.data() + signature.R.size(), signature.S.data(), signature.S.size());
+            std::ranges::copy_n(signature.R.data(), signature.R.size(), raw.data());
+            std::ranges::copy_n(signature.S.data(), signature.S.size(), raw.data() + signature.R.size());
 
             return EVP_DigestVerify(ctx.get(), raw.data(), raw.size(), non_null(data), data.size()) == 1;
         }

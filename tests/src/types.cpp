@@ -10,6 +10,7 @@
 #include <cstring>
 #include <utility>
 #include <concepts>
+#include <algorithm>
 
 
 namespace types = bhop::types;
@@ -196,7 +197,7 @@ TEST_CASE("HKDF output is split key, iv, key, iv (spec 7.3)") {
     }
 
     types::hkdf_output_t output{};
-    std::memcpy(&output, raw.data(), raw.size());
+    std::ranges::copy_n(raw.data(), raw.size(), reinterpret_cast<uint8_t*>(&output));
 
     CHECK(output.i2r_key[0] == 0);
     CHECK(output.i2r_iv[0] == 16);

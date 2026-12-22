@@ -14,10 +14,10 @@
 #include "active/filesystem.hpp"
 
 #include <span>
-#include <cstring>
 #include <cstdint>
 #include <optional>
 #include <expected>
+#include <algorithm>
 
 
 namespace bhop::active {
@@ -301,7 +301,7 @@ namespace bhop::active {
             sha256_t::hash(m_device_identity.ed25519_pub_key, {}, digest);
 
             // The device's node ID is the first couple of bytes of the SHA256 of the Ed25519 public key
-            std::memcpy(m_device_identity.node_id.data(), digest.data(), m_device_identity.node_id.size());
+            std::ranges::copy_n(digest.data(), m_device_identity.node_id.size(), m_device_identity.node_id.data());
 
             // Set the starting handshake counter value
             m_device_identity.handshake_counter = constants::DEVICE_STARTING_HANDSHAKE_COUNTER;
@@ -324,7 +324,7 @@ namespace bhop::active {
 
             // The device's node ID is the first 12 bytes of the SHA256 of the Ed25519 public key
             types::node_id_t rederived_node_id;
-            std::memcpy(rederived_node_id.data(), digest.data(), rederived_node_id.size());
+            std::ranges::copy_n(digest.data(), rederived_node_id.size(), rederived_node_id.data());
 
             if ((rederived_node_id != m_device_identity.node_id) ||
                 (rederived_ed25519_pub_key != m_device_identity.ed25519_pub_key) ||

@@ -17,6 +17,7 @@
 
 #include <array>
 #include <cstring>
+#include <algorithm>
 
 
 namespace {
@@ -174,9 +175,9 @@ TEST_CASE("open sends a signed handshake initiation and leaves the session pendi
         CHECK(counter_in_ram == 2u);
 
         uint64_t counter_in_file = 0;
-        std::memcpy(&counter_in_file,
-                    fake::filesystem_t::contents(bhop::types::file_t::CONFIG).data(),
-                    sizeof(counter_in_file));
+        std::ranges::copy_n(fake::filesystem_t::contents(bhop::types::file_t::CONFIG).data(),
+                            sizeof(counter_in_file),
+                            &counter_in_file);
         CHECK(counter_in_file == 2u);
     }
     SUBCASE("the packet is in the dedupe cache, so hearing it back does not relay it again (spec 6)") {

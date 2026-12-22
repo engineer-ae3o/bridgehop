@@ -287,7 +287,7 @@ namespace fake {
             REQUIRE(sent_count < MAX_RECORDS);
             REQUIRE(packet.size() <= sent[0].bytes.size());
             auto& record = sent[sent_count++];
-            std::memcpy(record.bytes.data(), packet.data(), packet.size());
+            std::ranges::copy_n(packet.data(), static_cast<long>(packet.size()), record.bytes.data());
             record.size = packet.size();
         }
 
@@ -426,12 +426,14 @@ namespace fake {
 
         void read(bhop::types::file_t file, std::span<uint8_t> data, uint32_t offset) {
             REQUIRE((offset + data.size()) <= FILE_SIZE);
-            std::memcpy(data.data(), files[std::to_underlying(file)].data() + offset, data.size());
+            std::ranges::copy_n(
+                files[std::to_underlying(file)].data() + offset, static_cast<long>(data.size()), data.data());
         }
 
         void write(bhop::types::file_t file, std::span<const uint8_t> data, uint32_t offset) {
             REQUIRE((offset + data.size()) <= FILE_SIZE);
-            std::memcpy(files[std::to_underlying(file)].data() + offset, data.data(), data.size());
+            std::ranges::copy_n(
+                data.data(), static_cast<long>(data.size()), files[std::to_underlying(file)].data() + offset);
             write_count++;
         }
 

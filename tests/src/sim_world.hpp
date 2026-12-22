@@ -26,6 +26,7 @@
 
 #include <span>
 #include <array>
+#include <utility>
 #include <cstdint>
 #include <cstring>
 #include <optional>
@@ -166,7 +167,7 @@ namespace sim {
                 auto& entry = m_trace[m_trace_count++];
                 entry.from  = from;
                 entry.time  = system_t::now;
-                std::memcpy(entry.packet.bytes.data(), packet.data(), packet.size());
+                std::ranges::copy_n(packet.data(), static_cast<long>(packet.size()), entry.packet.bytes.data());
             } else {
                 m_trace_overflow = true;
             }
@@ -318,7 +319,7 @@ namespace sim {
                     flight.time   = system_t::now + delay_ms;
                     flight.seq    = m_next_seq++;
                     flight.size   = packet.size();
-                    std::memcpy(flight.bytes.data(), packet.data(), packet.size());
+                    std::ranges::copy_n(packet.data(), static_cast<long>(packet.size()), flight.bytes.data());
                     return;
                 }
             }
@@ -456,12 +457,14 @@ namespace sim {
 
         void read(bhop::types::file_t file, std::span<uint8_t> data, uint32_t offset) const {
             REQUIRE((offset + data.size()) <= storage->files[0].size());
-            std::memcpy(data.data(), storage->files[static_cast<std::size_t>(file)].data() + offset, data.size());
+            std::ranges::copy_n(
+                storage->files[std::to_underlying(file)].data() + offset, static_cast<long>(data.size()), data.data());
         }
 
         void write(bhop::types::file_t file, std::span<const uint8_t> data, uint32_t offset) const {
             REQUIRE((offset + data.size()) <= storage->files[0].size());
-            std::memcpy(storage->files[static_cast<std::size_t>(file)].data() + offset, data.data(), data.size());
+            std::ranges::copy_n(
+                data.data(), static_cast<long>(data.size()), storage->files[std::to_underlying(file)].data() + offset);
         }
     };
 

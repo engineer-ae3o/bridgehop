@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cstring>
+#include <algorithm>
 
 
 namespace {
@@ -76,7 +77,9 @@ TEST_CASE("first boot creates an identity and saves it (spec 4)") {
     REQUIRE(node_id.has_value());
 
     bhop::active::config_file_t stored;
-    std::memcpy(&stored, fake::filesystem_t::contents(bhop::types::file_t::CONFIG).data(), sizeof(stored));
+    std::ranges::copy_n(fake::filesystem_t::contents(bhop::types::file_t::CONFIG).data(),
+                        sizeof(stored),
+                        reinterpret_cast<uint8_t*>(&stored));
 
     // Handshake counter starts at 1
     CHECK(stored.handshake_counter == 1u);

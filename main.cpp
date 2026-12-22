@@ -1,5 +1,6 @@
 #include "active/node.hpp"
 #include "passive/node.hpp"
+#include "utils/platform.hpp"
 
 #ifdef BUILD_TESTS
 #include "tests/runner.hpp"
@@ -73,6 +74,7 @@ public:
     }
 };
 
+template<bhop::platform::tick_type T>
 struct stateless_t {
     // concept aes_128_ccm_t
     static void encrypt(const bhop::types::aes_key_t&      key,
@@ -162,7 +164,7 @@ struct stateless_t {
     }
 
     // concept system_t
-    using tick_type_t = uint32_t;
+    using tick_type_t = T;
     static tick_type_t now_ms() {
         return 0;
     }
@@ -175,31 +177,49 @@ static_assert(bhop::platform::transport<stateful_t>);
 static_assert(bhop::platform::filesystem<stateful_t>);
 static_assert(bhop::platform::timer<stateful_t>);
 static_assert(bhop::platform::mutex<stateful_t>);
-static_assert(bhop::platform::system<stateless_t>);
-static_assert(bhop::platform::aes_128_ccm<stateless_t>);
-static_assert(bhop::platform::ed25519<stateless_t>);
-static_assert(bhop::platform::x25519<stateless_t>);
-static_assert(bhop::platform::rng<stateless_t>);
-static_assert(bhop::platform::sha256<stateless_t>);
+static_assert(bhop::platform::system<stateless_t<uint32_t>>);
+static_assert(bhop::platform::aes_128_ccm<stateless_t<uint32_t>>);
+static_assert(bhop::platform::ed25519<stateless_t<uint32_t>>);
+static_assert(bhop::platform::x25519<stateless_t<uint32_t>>);
+static_assert(bhop::platform::rng<stateless_t<uint32_t>>);
+static_assert(bhop::platform::sha256<stateless_t<uint32_t>>);
 
-using active_t = bhop::active::node_t<stateful_t,
-                                      stateful_t,
-                                      stateful_t,
-                                      stateful_t,
-                                      stateless_t,
-                                      stateless_t,
-                                      stateless_t,
-                                      stateless_t,
-                                      stateless_t,
-                                      stateless_t>;
+template<bhop::platform::tick_type T>
+using active_node_t = bhop::active::node_t<stateful_t,
+                                           stateful_t,
+                                           stateful_t,
+                                           stateful_t,
+                                           stateless_t<T>,
+                                           stateless_t<T>,
+                                           stateless_t<T>,
+                                           stateless_t<T>,
+                                           stateless_t<T>,
+                                           stateless_t<T>>;
 
-using passive_t = bhop::passive::node_t<stateful_t, stateful_t, stateful_t, stateless_t, stateless_t, stateless_t>;
+template<bhop::platform::tick_type T>
+using passive_node_t =
+    bhop::passive::node_t<stateful_t, stateful_t, stateful_t, stateless_t<T>, stateless_t<T>, stateless_t<T>>;
 
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
-    // Get the raw sizes of each node
-    std::println("Active node: {}B ({}KB)", sizeof(active_t), bhop::utils::ceil_div(sizeof(active_t), 1024u));
-    std::println("Passive node: {}B ({}KB)", sizeof(passive_t), bhop::utils::ceil_div(sizeof(passive_t), 1024u));
+    // Get the raw sizes of each node wuth the different tick types
+    // 32 bit tick
+    std::println("\nNodes with 32 bit tick type");
+    std::println("Active node size: {} bytes (~{}KB)",
+                 sizeof(active_node_t<uint32_t>),
+                 bhop::utils::ceil_div(sizeof(active_node_t<uint32_t>), 1024u));
+    std::println("Passive node size: {} bytes (~{}KB)",
+                 sizeof(passive_node_t<uint32_t>),
+                 bhop::utils::ceil_div(sizeof(passive_node_t<uint32_t>), 1024u));
+
+    // 64 bit tick
+    std::println("\nNodes with 64 bit tick type");
+    std::println("Active node size: {} bytes (~{}KB)",
+                 sizeof(active_node_t<uint64_t>),
+                 bhop::utils::ceil_div(sizeof(active_node_t<uint64_t>), 1024u));
+    std::println("Passive node size: {} bytes (~{}KB)\n",
+                 sizeof(passive_node_t<uint64_t>),
+                 bhop::utils::ceil_div(sizeof(passive_node_t<uint64_t>), 1024u));
 
 #ifdef BUILD_TESTS
     // Unit and Integration tests

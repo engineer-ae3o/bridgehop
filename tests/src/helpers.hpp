@@ -14,7 +14,6 @@
 
 #include <span>
 #include <array>
-#include <ranges>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -52,22 +51,22 @@ namespace helpers {
     // Small byte helpers (the platform is little endian, see platform.hpp)
     [[nodiscard]] constexpr uint32_t read_u32(std::span<const uint8_t> bytes, std::size_t offset) {
         uint32_t value{};
-        std::memcpy(&value, bytes.data() + offset, sizeof(value));
+        std::ranges::copy_n(bytes.data() + offset, sizeof(value), &value);
         return value;
     }
 
     [[nodiscard]] constexpr uint64_t read_u64(std::span<const uint8_t> bytes, std::size_t offset) {
         uint64_t value{};
-        std::memcpy(&value, bytes.data() + offset, sizeof(value));
+        std::ranges::copy_n(bytes.data() + offset, sizeof(value), &value);
         return value;
     }
 
-    constexpr void write_u32(void* destination, uint32_t value) {
-        std::memcpy(destination, &value, sizeof(value));
+    constexpr void write_u32(uint8_t* destination, uint32_t value) {
+        std::ranges::copy_n(reinterpret_cast<const uint8_t*>(&value), sizeof(value), destination);
     }
 
-    constexpr void write_u64(void* destination, uint64_t value) {
-        std::memcpy(destination, &value, sizeof(value));
+    constexpr void write_u64(uint8_t* destination, uint64_t value) {
+        std::ranges::copy_n(reinterpret_cast<const uint8_t*>(&value), sizeof(value), destination);
     }
 
     [[nodiscard]] constexpr node_id_t make_id(uint8_t fill) {
@@ -78,21 +77,21 @@ namespace helpers {
 
     [[nodiscard]] constexpr bhop::types::node_id_prefix_t prefix_of(const node_id_t& node_id) {
         bhop::types::node_id_prefix_t prefix{};
-        std::memcpy(prefix.data(), node_id.data(), prefix.size());
+        std::ranges::copy_n(node_id.data(), prefix.size(), prefix.data());
         return prefix;
     }
 
     [[nodiscard]] constexpr bhop::types::x25519_key_t read_x25519_key(std::span<const uint8_t> packet,
                                                                       std::size_t              offset) {
         bhop::types::x25519_key_t key{};
-        std::memcpy(key.data(), packet.data() + offset, key.size());
+        std::ranges::copy_n(packet.data() + offset, key.size(), key.data());
         return key;
     }
 
     [[nodiscard]] constexpr bhop::types::ed25519_signature_t read_signature(std::span<const uint8_t> packet) {
         bhop::types::ed25519_signature_t signature{};
-        std::memcpy(signature.R.data(), packet.data() + off::HS_SIG_R, signature.R.size());
-        std::memcpy(signature.S.data(), packet.data() + off::HS_SIG_S, signature.S.size());
+        std::ranges::copy_n(packet.data() + off::HS_SIG_R, signature.R.size(), signature.R.data());
+        std::ranges::copy_n(packet.data() + off::HS_SIG_S, signature.S.size(), signature.S.data());
         return signature;
     }
 
@@ -128,8 +127,10 @@ namespace helpers {
     write_header(raw_packet_t& packet, uint8_t frame_byte, const node_id_t& sender, const node_id_t& target) {
         packet.bytes[off::HOP_COUNT]  = bhop::config::STARTING_HOP_COUNT << bhop::constants::HOP_COUNT_BIT_POS;
         packet.bytes[off::FRAME_BYTE] = frame_byte;
-        std::memcpy(&packet.bytes[off::SENDER_PREFIX], sender.data(), bhop::constants::NODE_ID_PREFIX_LEN_BYTES);
-        std::memcpy(&packet.bytes[off::TARGET_PREFIX], target.data(), bhop::constants::NODE_ID_PREFIX_LEN_BYTES);
+        std::ranges::copy_n(
+            sender.data(), bhop::constants::NODE_ID_PREFIX_LEN_BYTES, &packet.bytes[off::SENDER_PREFIX]);
+        std::ranges::copy_n(
+            target.data(), bhop::constants::NODE_ID_PREFIX_LEN_BYTES, &packet.bytes[off::TARGET_PREFIX]);
     }
 
     // A packet that is addressed to nobody we know. Good for relay tests. `tag` makes packets differ.
@@ -164,7 +165,7 @@ namespace helpers {
 
         bhop::types::sha256_digest_t digest{};
         fake::sha256_t::hash(identity.ed25519_pub_key, {}, digest);
-        std::memcpy(identity.node_id.data(), digest.data(), identity.node_id.size());
+        std::ranges::copy_n(digest.data(), identity.node_id.size(), identity.node_id.data());
 
         identity.handshake_counter = bhop::constants::DEVICE_STARTING_HANDSHAKE_COUNTER;
         return identity;
@@ -224,7 +225,7 @@ namespace helpers {
                     const auto& received = std::get<bhop::active::msg_recv_data_t>(data);
                     record.peer          = received.first;
                     record.data_len      = received.second.size();
-                    std::memcpy(record.data.data(), received.second.data(), record.data_len);
+                    std::ranges::copy_n(received.second.data(), static_cast<long>(record.data_len), record.data.data());
                     break;
                 }
             }
@@ -337,7 +338,7 @@ namespace helpers {
                                  tag,
                                  plaintext,
                                  std::span<uint8_t>{&packet.bytes[off::CIPHERTEXT], plaintext.size()});
-            std::memcpy(&packet.bytes[off::TAG], tag.data(), tag.size());
+            std::ranges::copy_n(tag.data(), tag.size(), &packet.bytes[off::TAG]);
             return packet;
         }
 
@@ -369,7 +370,7 @@ namespace helpers {
                 .send_counter = counter,
             };
             bhop::types::aes_auth_tag_t tag{};
-            std::memcpy(tag.data(), packet.data() + off::TAG, tag.size());
+            std::ranges::copy_n(packet.data() + off::TAG, tag.size(), tag.data());
 
             raw_packet_t plain{};
             plain.size = packet.size() - off::CIPHERTEXT;
@@ -421,11 +422,13 @@ namespace helpers {
             packet.size = bhop::constants::HANDSHAKE_FULL_PACKET_SIZE;
             write_header(packet, frame_byte, m_identity.node_id, target);
             write_u64(&packet.bytes[off::HS_COUNTER], counter);
-            std::memcpy(&packet.bytes[off::HS_X25519], x25519_pub.data(), x25519_pub.size());
-            std::memcpy(&packet.bytes[off::HS_SIG_R], signature.R.data(), signature.R.size());
-            std::memcpy(&packet.bytes[off::HS_SIG_S], signature.S.data(), signature.S.size());
-            std::memcpy(
-                &packet.bytes[off::HS_ED25519], m_identity.ed25519_pub_key.data(), m_identity.ed25519_pub_key.size());
+
+            std::ranges::copy_n(x25519_pub.data(), x25519_pub.size(), &packet.bytes[off::HS_X25519]);
+            std::ranges::copy_n(signature.R.data(), signature.R.size(), &packet.bytes[off::HS_SIG_R]);
+            std::ranges::copy_n(signature.S.data(), signature.S.size(), &packet.bytes[off::HS_SIG_S]);
+            std::ranges::copy_n(m_identity.ed25519_pub_key.data(),
+                                static_cast<long>(m_identity.ed25519_pub_key.size()),
+                                &packet.bytes[off::HS_ED25519]);
             return packet;
         }
 
