@@ -47,7 +47,7 @@ Passive nodes cannot be updated once deployed. For that reason, the relay rules 
 | Key agreement | X25519, new key pair for every handshake |
 | Key derivation | HKDF with SHA256 |
 | Encryption and authentication | AES-128-CCM, 12 byte nonce, 8 byte tag (nonce construction is in section 7.3) |
-| Hashing | SHA256 |
+| Hashing | SHA256 (salt prefixed) |
 
 Numbers longer than one byte are stored little-endian. This applies to the handshake counter, the session counter and any other integer field, including when they are part of signed or authenticated data. Keys, signatures, IDs, tags and hashes are byte strings and are sent in the order the algorithm produces them.
 
@@ -168,7 +168,7 @@ There is no ciphertext.
 |---|---|---|
 | 0x0A | 4 | session counter |
 | 0x0E | 8 | tag |
-| 0x16 | rest | ciphertext |
+| 0x16 | [1...233] | ciphertext |
 
 Each data packet has 22 bytes of overhead (10 header plus 12). At 255 bytes, a message can be up to 233 bytes. The ciphertext is as long as the message. A message cannot be empty. The largest message is MTU minus 22 bytes (233 bytes when MTU = 255B).
 
@@ -192,7 +192,7 @@ The ciphertext is the 8 byte tag of the data packet being confirmed, encrypted a
 | 0x0E | 8 | tag |
 | 0x16 | 1 | ciphertext |
 
-The reason for the session close is the only thing encrypted.
+The ciphertext is the 1 byte reason for closing the session.
 
 Reason codes:
 

@@ -29,7 +29,7 @@ namespace {
 
     using helpers::event_log_t;
     using helpers::peer_t;
-    namespace off = helpers::off;
+    namespace offset = helpers::offset;
 
     constexpr std::array<uint8_t, 3> MESSAGE = {1, 2, 3};
 
@@ -304,7 +304,7 @@ TEST_CASE("open starts a handshake with a contact") {
     REQUIRE(fake::transport_t::sent_count == 1u);
     const auto packet = helpers::sent_packet(0);
     CHECK(packet.size == 146u);
-    CHECK(packet.bytes[off::FRAME_BYTE] == 0x11);
+    CHECK(packet.bytes[offset::FRAME_BYTE] == 0x11);
 
     SUBCASE("a second open reports that the session is pending") {
         CHECK(node.open(peer.node_id()) == err_t::ERR_SESSION_PENDING);
@@ -325,7 +325,7 @@ TEST_CASE("send to a contact without a session starts a handshake") {
     REQUIRE_FALSE(result.has_value());
     CHECK(result.error() == err_t::ERR_SESSION_PENDING);
     REQUIRE(fake::transport_t::sent_count == 1u);
-    CHECK(helpers::sent_packet(0).bytes[off::FRAME_BYTE] == 0x11);
+    CHECK(helpers::sent_packet(0).bytes[offset::FRAME_BYTE] == 0x11);
 }
 
 TEST_CASE("send refuses an empty message") {
@@ -472,7 +472,7 @@ TEST_CASE("a handshake from a contact is answered and not relayed") {
     REQUIRE(fake::transport_t::sent_count == 1u);
     const auto response = helpers::sent_packet(0);
     CHECK(response.size == 146u);
-    CHECK(response.bytes[off::FRAME_BYTE] == 0x21);
+    CHECK(response.bytes[offset::FRAME_BYTE] == 0x21);
     CHECK(node.get_debug_counter().value() == 0u);
 
     SUBCASE("the session is now pending: nothing can be sent on it yet") {
@@ -507,7 +507,7 @@ TEST_CASE("a handshake that fails its checks is relayed and counted") {
     REQUIRE(node.add_contact(peer.node_id()) == err_t::ERR_OK);
 
     auto packet = peer.build_initiation(our_id, 1);
-    packet.bytes[off::HS_SIG_R] ^= 0xFF; // damage the signature
+    packet.bytes[offset::HS_SIG_R] ^= 0xFF; // damage the signature
 
     fake::transport_t::inject(packet.span());
 

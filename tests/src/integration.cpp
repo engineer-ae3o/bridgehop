@@ -25,9 +25,9 @@
 
 namespace {
 
-    namespace off  = helpers::off;
-    using err_t    = bhop::types::error_t;
-    using reason_t = bhop::types::close_reason_t;
+    namespace offset = helpers::offset;
+    using err_t      = bhop::types::error_t;
+    using reason_t   = bhop::types::close_reason_t;
 
     using bhop::active::event_t;
 
@@ -102,7 +102,7 @@ namespace {
 
     // Drops every confirmation that is on its way to A
     bool drop_acks_for_a(void*, uint32_t, uint32_t to, std::span<const uint8_t> packet) {
-        return to == NODE_A && packet[off::FRAME_BYTE] == ACK;
+        return to == NODE_A && packet[offset::FRAME_BYTE] == ACK;
     }
 
 } // namespace
@@ -152,7 +152,7 @@ TEST_CASE("a session opens across the passive relay") {
         REQUIRE(relayed.has_value());
         REQUIRE(relayed->size == original->size);
 
-        CHECK(relayed->bytes[off::HOP_COUNT] + 1 == original->bytes[off::HOP_COUNT]);
+        CHECK(relayed->bytes[offset::HOP_COUNT] + 1 == original->bytes[offset::HOP_COUNT]);
         CHECK(std::memcmp(relayed->bytes.data() + 1, original->bytes.data() + 1, original->size - 1) == 0);
     }
     SUBCASE("a node that hears the relay of its own packet drops it") {
@@ -396,9 +396,9 @@ TEST_CASE("a packet is flooded: every node relays it once, nobody echoes it") {
     CHECK(network.world.count_tx(NODE_B) == 1u);
 
     SUBCASE("the hop count goes down by one at every hop") {
-        CHECK(network.world.find_tx(NODE_P, DATA)->bytes[off::HOP_COUNT] == 0x04);
-        CHECK(network.world.find_tx(NODE_A, DATA)->bytes[off::HOP_COUNT] == 0x03);
-        CHECK(network.world.find_tx(NODE_B, DATA)->bytes[off::HOP_COUNT] == 0x03);
+        CHECK(network.world.find_tx(NODE_P, DATA)->bytes[offset::HOP_COUNT] == 0x04);
+        CHECK(network.world.find_tx(NODE_A, DATA)->bytes[offset::HOP_COUNT] == 0x03);
+        CHECK(network.world.find_tx(NODE_B, DATA)->bytes[offset::HOP_COUNT] == 0x03);
     }
 
     check_locking(network);
@@ -412,7 +412,7 @@ TEST_CASE("a packet with a hop count of 1 is relayed once and then stops") {
     network.world.run_for(30 * SECOND);
 
     CHECK(network.world.count_tx(NODE_P) == 1u);
-    CHECK(network.world.find_tx(NODE_P, DATA)->bytes[off::HOP_COUNT] == 0x00);
+    CHECK(network.world.find_tx(NODE_P, DATA)->bytes[offset::HOP_COUNT] == 0x00);
     CHECK(network.world.count_tx(NODE_A) == 0u);
     CHECK(network.world.count_tx(NODE_B) == 0u);
 }

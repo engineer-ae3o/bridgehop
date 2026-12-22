@@ -94,7 +94,7 @@ It also checks that anything that was changed is rejected (ciphertext, tag, asso
 
 ## 5. Helpers (`helpers.hpp`)
 
-**`peer_t` plays the node on the other end of a conversation.** It builds packets by hand, using the byte offsets from the spec (the `off::` constants), and the fake crypto. It builds handshake initiations and responses, derives the session keys, and seals and opens data, confirmation and close packets. It does not use the library's session code.
+**`peer_t` plays the node on the other end of a conversation.** It builds packets by hand, using the byte offsets from the spec (the `offset::` constants), and the fake crypto. It builds handshake initiations and responses, derives the session keys, and seals and opens data, confirmation and close packets. It does not use the library's session code.
 
 That is deliberate. If the test used the library to build the packet it is checking, a bug in packet building would be in both places and the test would pass. Do not change `peer_t` to call library code.
 

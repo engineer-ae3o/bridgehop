@@ -279,7 +279,7 @@ namespace sim {
             check_trace();
             uint32_t total = 0;
             for (uint32_t i = 0; i < m_trace_count; i++) {
-                if (m_trace[i].from == node && m_trace[i].packet.bytes[helpers::off::FRAME_BYTE] == frame_byte) {
+                if (m_trace[i].from == node && m_trace[i].packet.bytes[helpers::offset::FRAME_BYTE] == frame_byte) {
                     total++;
                 }
             }
@@ -292,7 +292,7 @@ namespace sim {
             check_trace();
             uint32_t seen = 0;
             for (uint32_t i = 0; i < m_trace_count; i++) {
-                if (m_trace[i].from == node && m_trace[i].packet.bytes[helpers::off::FRAME_BYTE] == frame_byte) {
+                if (m_trace[i].from == node && m_trace[i].packet.bytes[helpers::offset::FRAME_BYTE] == frame_byte) {
                     if (seen++ == nth) {
                         return m_trace[i].packet;
                     }
@@ -455,16 +455,18 @@ namespace sim {
         void deinit() const {
         }
 
-        void read(bhop::types::file_t file, std::span<uint8_t> data, uint32_t offset) const {
-            REQUIRE((offset + data.size()) <= storage->files[0].size());
-            std::ranges::copy_n(
-                storage->files[std::to_underlying(file)].data() + offset, static_cast<long>(data.size()), data.data());
+        void read(bhop::types::file_t file, std::span<uint8_t> data, uint32_t offsetset) const {
+            REQUIRE((offsetset + data.size()) <= storage->files[0].size());
+            std::ranges::copy_n(storage->files[std::to_underlying(file)].data() + offsetset,
+                                static_cast<long>(data.size()),
+                                data.data());
         }
 
-        void write(bhop::types::file_t file, std::span<const uint8_t> data, uint32_t offset) const {
-            REQUIRE((offset + data.size()) <= storage->files[0].size());
-            std::ranges::copy_n(
-                data.data(), static_cast<long>(data.size()), storage->files[std::to_underlying(file)].data() + offset);
+        void write(bhop::types::file_t file, std::span<const uint8_t> data, uint32_t offsetset) const {
+            REQUIRE((offsetset + data.size()) <= storage->files[0].size());
+            std::ranges::copy_n(data.data(),
+                                static_cast<long>(data.size()),
+                                storage->files[std::to_underlying(file)].data() + offsetset);
         }
     };
 
