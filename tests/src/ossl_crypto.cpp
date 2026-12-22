@@ -10,6 +10,7 @@
 
 #include "ossl_crypto.hpp"
 
+#include <bit>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -165,15 +166,12 @@ namespace {
     };
 
     consteval bhop::types::ed25519_signature_t signature_from(const std::array<uint8_t, 64>& raw) {
-        bhop::types::ed25519_signature_t signature{};
-        std::ranges::copy_n(raw.data(), 32, signature.R.data());
-        std::ranges::copy_n(raw.data() + 32, 32, signature.S.data());
-        return signature;
+        return std::bit_cast<bhop::types::ed25519_signature_t>(raw);
     }
 
     bool signature_equals(const bhop::types::ed25519_signature_t& signature, const std::array<uint8_t, 64>& raw) {
-        return std::memcmp(signature.R.data(), raw.data(), 32) == 0 &&
-               std::memcmp(signature.S.data(), raw.data() + 32, 32) == 0;
+        return std::memcmp(signature.R.data(), raw.data(), signature.R.size()) == 0 &&
+               std::memcmp(signature.S.data(), raw.data() + signature.R.size(), signature.S.size()) == 0;
     }
 
 } // namespace
@@ -348,7 +346,7 @@ TEST_CASE("ed25519 signatures match RFC 8032") {
 }
 
 TEST_CASE("ed25519 rejects what it should reject") {
-    const bhop::types::ed25519_signature_t good = signature_from(ED_SIG_3);
+    constexpr bhop::types::ed25519_signature_t good = signature_from(ED_SIG_3);
     REQUIRE(ossl::ed25519_t::verify_signature(ED_PUB_3, ED_MSG_3, good));
 
     SUBCASE("a changed message") {
@@ -381,35 +379,32 @@ namespace {
         std::span<const uint8_t> tag;
     };
 
-    bhop::types::aes_aad_data_t ccm_aad() {
-        static_assert(sizeof(bhop::types::aes_aad_data_t) == CCM_AAD.size());
-        bhop::types::aes_aad_data_t aad{};
-        std::ranges::copy_n(CCM_AAD.data(), sizeof(aad), reinterpret_cast<uint8_t*>(&aad));
-        return aad;
+    consteval bhop::types::aes_aad_data_t ccm_aad() {
+        return std::bit_cast<bhop::types::aes_aad_data_t>(CCM_AAD);
     }
 
-    void check_ccm_vector(const ccm_vector_t& kat) {
-        const bhop::types::aes_aad_data_t aad = ccm_aad();
-        std::array<uint8_t, 233>          buffer{};
-        bhop::types::aes_auth_tag_t       tag{};
-
+    void check_ccm_vector(const ccm_vector_t& ccm_data) {
         // Encrypt gives the reference ciphertext and tag
-        ossl::aes_t::encrypt(
-            CCM_KEY, CCM_NONCE, aad, tag, kat.plaintext, std::span<uint8_t>{buffer.data(), kat.plaintext.size()});
-        CHECK(std::memcmp(buffer.data(), kat.ciphertext.data(), kat.ciphertext.size()) == 0);
-        CHECK(std::memcmp(tag.data(), kat.tag.data(), tag.size()) == 0);
+        std::array<uint8_t, 233>    ciphertext{};
+        bhop::types::aes_auth_tag_t tag{};
 
-        // Decrypt of the reference gives the plaintext back
-        std::array<uint8_t, 233>    plain{};
+        ossl::aes_t::encrypt(
+            CCM_KEY, CCM_NONCE, ccm_aad(), tag, ccm_data.plaintext, {ciphertext.data(), ccm_data.plaintext.size()});
+        CHECK(std::memcmp(ciphertext.data(), ccm_data.ciphertext.data(), ccm_data.ciphertext.size()) == 0);
+        CHECK(std::memcmp(tag.data(), ccm_data.tag.data(), tag.size()) == 0);
+
+        // Decryption of the reference gives the plaintext back
+        std::array<uint8_t, 233>    plaintext{};
         bhop::types::aes_auth_tag_t reference_tag{};
-        std::ranges::copy_n(kat.tag.data(), reference_tag.size(), reference_tag.data());
+        std::ranges::copy_n(ccm_data.tag.data(), reference_tag.size(), reference_tag.data());
+
         CHECK(ossl::aes_t::decrypt(CCM_KEY,
                                    CCM_NONCE,
-                                   aad,
+                                   ccm_aad(),
                                    reference_tag,
-                                   std::span<uint8_t>{plain.data(), kat.plaintext.size()},
-                                   kat.ciphertext));
-        CHECK(std::memcmp(plain.data(), kat.plaintext.data(), kat.plaintext.size()) == 0);
+                                   {plaintext.data(), ccm_data.plaintext.size()},
+                                   ccm_data.ciphertext));
+        CHECK(std::memcmp(plaintext.data(), ccm_data.plaintext.data(), ccm_data.plaintext.size()) == 0);
     }
 
 } // namespace
@@ -430,14 +425,13 @@ TEST_CASE("aes-ccm decrypt rejects anything that was changed") {
     bhop::types::aes_aad_data_t aad   = ccm_aad();
     bhop::types::aes_key_t      key   = CCM_KEY;
     bhop::types::aes_nonce_t    nonce = CCM_NONCE;
-    bhop::types::aes_auth_tag_t tag{};
+    bhop::types::aes_auth_tag_t tag   = CCM_TAG_1;
 
-    std::ranges::copy_n(CCM_TAG_1.data(), tag.size(), tag.data());
     std::array<uint8_t, 5> ciphertext = CCM_CT_1;
-    std::array<uint8_t, 5> plain{};
+    std::array<uint8_t, 5> plaintext{};
 
     // The untouched input is accepted, so the cases below fail for the right reason
-    REQUIRE(ossl::aes_t::decrypt(key, nonce, aad, tag, plain, ciphertext));
+    REQUIRE(ossl::aes_t::decrypt(key, nonce, aad, tag, plaintext, ciphertext));
 
     SUBCASE("ciphertext") {
         ciphertext[2] ^= 0x01;
@@ -461,7 +455,7 @@ TEST_CASE("aes-ccm decrypt rejects anything that was changed") {
         key[0] ^= 0x01;
     }
 
-    CHECK_FALSE(ossl::aes_t::decrypt(key, nonce, aad, tag, plain, ciphertext));
+    CHECK_FALSE(ossl::aes_t::decrypt(key, nonce, aad, tag, plaintext, ciphertext));
 }
 
 TEST_CASE("aes-ccm round trip with random keys") {
