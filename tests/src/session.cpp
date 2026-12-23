@@ -47,6 +47,12 @@ namespace {
     constexpr std::array<uint8_t, 5> HELLO = {1, 2, 3, 4, 5};
     constexpr std::array<uint8_t, 3> OTHER = {9, 8, 7};
 
+    [[nodiscard]] constexpr raw_packet_t get_packet_from_span(std::span<const uint8_t> data) {
+        raw_packet_t raw_packet;
+        std::copy_n(data.data(), data.size(), raw_packet.bytes.data());
+        return raw_packet;
+    }
+
     // Everything a session needs, wired up the way the node does it
     struct fixture_t {
         event_log_t  events{};
@@ -86,7 +92,7 @@ namespace {
         }
 
         [[nodiscard]] static raw_packet_t last_sent() {
-            return helpers::sent_packet(fake::transport_t::sent_count - 1);
+            return get_packet_from_span(fake::transport_t::sent_packet(fake::transport_t::sent_count - 1));
         }
 
         // Moves time forward and lets every timer run, like the real timer would over that time
@@ -206,8 +212,8 @@ TEST_CASE("every handshake uses the next counter value") {
     REQUIRE(fixture.sessions.open(peer_b.node_id()) == err_t::ERR_OK);
 
     REQUIRE(fixture.sent() == 2u);
-    CHECK(helpers::read_u64(helpers::sent_packet(0).span(), offset::HS_COUNTER) == 1u);
-    CHECK(helpers::read_u64(helpers::sent_packet(1).span(), offset::HS_COUNTER) == 2u);
+    CHECK(helpers::read_u64(fake::transport_t::sent_packet(0), offset::HS_COUNTER) == 1u);
+    CHECK(helpers::read_u64(fake::transport_t::sent_packet(1), offset::HS_COUNTER) == 2u);
 }
 
 TEST_CASE("opening a session when the table is full evicts the oldest session") {
@@ -816,7 +822,7 @@ TEST_CASE("a received message is confirmed with identical copies of one packet (
     // Find them: they are all the same bytes, and they decrypt to the tag of the data packet
     std::optional<raw_packet_t> first_ack;
     for (uint32_t i = 0; i < fixture_t::sent(); i++) {
-        const raw_packet_t packet = helpers::sent_packet(i);
+        const auto packet = get_packet_from_span(fake::transport_t::sent_packet(i));
         if (packet.bytes[offset::FRAME_BYTE] != 0x31) {
             continue;
         }

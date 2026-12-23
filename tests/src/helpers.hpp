@@ -113,15 +113,6 @@ namespace helpers {
         }
     };
 
-    // Get the i-th packet the library handed to the transport
-    [[nodiscard]] inline raw_packet_t sent_packet(uint32_t index) {
-        const auto   packet = fake::transport_t::sent_packet(index);
-        raw_packet_t copy;
-        std::ranges::copy_n(packet.data(), static_cast<long>(packet.size()), copy.bytes.data());
-        copy.size = packet.size();
-        return copy;
-    }
-
     // Write the starting hop count, frame byte, sender and target ID prefixes into the header of a packet
     constexpr void
     write_header(raw_packet_t& packet, uint8_t frame_byte, const node_id_t& sender, const node_id_t& target) {
@@ -186,6 +177,7 @@ namespace helpers {
         std::array<event_record_t, 64> records{};
         uint32_t                       count{};
 
+        // The node event sink. Called when a notable event occurs
         static void sink(void* arg, bhop::active::event_t type, bhop::active::event_data_t data) {
             auto* log = static_cast<event_log_t*>(arg);
             if (log->count >= log->records.size()) {
@@ -231,6 +223,7 @@ namespace helpers {
             }
         }
 
+        // Get the number of events in `records` of this type
         [[nodiscard]] uint32_t count_of(bhop::active::event_t type) const {
             uint32_t total = 0;
             for (uint32_t i = 0; i < count; i++) {
@@ -241,7 +234,7 @@ namespace helpers {
             return total;
         }
 
-        // Returns nullptr if there is no such event
+        // Get the last event in `records` that is of this type
         [[nodiscard]] const event_record_t* last_of(bhop::active::event_t type) const {
             for (uint32_t i = count; i > 0; i--) {
                 if (records[i - 1].type == type) {
@@ -251,6 +244,7 @@ namespace helpers {
             return nullptr;
         }
 
+        // Checks if this message has been received
         [[nodiscard]] bool has_message_received(std::span<const uint8_t> message) const {
             for (uint32_t i = 0; i < count; i++) {
                 if (records[i].type == bhop::active::event_t::MESSAGE_RECEIVED &&

@@ -98,10 +98,10 @@ TEST_CASE("a new packet is relayed after a delay with its hop count lowered") {
     fake::timers_t::fire_all();
     REQUIRE(fake::transport_t::sent_count == 1u);
 
-    const auto sent = helpers::sent_packet(0);
-    REQUIRE(sent.size == packet.size);
-    CHECK(sent.bytes[0] == 0xA4);
-    CHECK(std::memcmp(sent.bytes.data() + 1, packet.bytes.data() + 1, packet.size - 1) == 0);
+    const auto sent = fake::transport_t::sent_packet(0);
+    REQUIRE(sent.size() == packet.size);
+    CHECK(sent[0] == 0xA4);
+    CHECK(std::memcmp(sent.data() + 1, packet.bytes.data() + 1, packet.size - 1) == 0);
 }
 
 TEST_CASE("the relay delay is inside the configured interval") {

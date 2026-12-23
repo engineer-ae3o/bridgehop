@@ -52,9 +52,7 @@ namespace {
         0x3D, 0x40, 0x17, 0xC3, 0xE8, 0x43, 0x89, 0x5A, 0x92, 0xB7, 0x0A, 0xA7, 0x4D, 0x1B, 0x7E, 0xBC,
         0x9C, 0x98, 0x2C, 0xCF, 0x2E, 0xC4, 0x96, 0x8C, 0xC0, 0xCD, 0x55, 0xF1, 0x2A, 0xF4, 0x66, 0x0C,
     };
-    constexpr std::array<uint8_t, 1> ED_MSG_2 = {
-        0x72,
-    };
+    constexpr std::array<uint8_t, 1>  ED_MSG_2 = {0x72};
     constexpr std::array<uint8_t, 64> ED_SIG_2 = {
         0x92, 0xA0, 0x09, 0xA9, 0xF0, 0xD4, 0xCA, 0xB8, 0x72, 0x0E, 0x82, 0x0B, 0x5F, 0x64, 0x25, 0x40,
         0xA2, 0xB2, 0x7B, 0x54, 0x16, 0x50, 0x3F, 0x8F, 0xB3, 0x76, 0x22, 0x23, 0xEB, 0xDB, 0x69, 0xDA,
@@ -69,10 +67,7 @@ namespace {
         0xFC, 0x51, 0xCD, 0x8E, 0x62, 0x18, 0xA1, 0xA3, 0x8D, 0xA4, 0x7E, 0xD0, 0x02, 0x30, 0xF0, 0x58,
         0x08, 0x16, 0xED, 0x13, 0xBA, 0x33, 0x03, 0xAC, 0x5D, 0xEB, 0x91, 0x15, 0x48, 0x90, 0x80, 0x25,
     };
-    constexpr std::array<uint8_t, 2> ED_MSG_3 = {
-        0xAF,
-        0x82,
-    };
+    constexpr std::array<uint8_t, 2>  ED_MSG_3 = {0xAF, 0x82};
     constexpr std::array<uint8_t, 64> ED_SIG_3 = {
         0x62, 0x91, 0xD6, 0x57, 0xDE, 0xEC, 0x24, 0x02, 0x48, 0x27, 0xE6, 0x9C, 0x3A, 0xBE, 0x01, 0xA3,
         0x0C, 0xE5, 0x48, 0xA2, 0x84, 0x74, 0x3A, 0x44, 0x5E, 0x36, 0x80, 0xD7, 0xDB, 0x5A, 0xC3, 0xAC,
@@ -176,7 +171,7 @@ namespace {
 
 } // namespace
 
-// sha256
+// SHA256
 
 TEST_CASE("sha256 of 'abc'") {
     constexpr std::array<uint8_t, 3> abc = {'a', 'b', 'c'};
@@ -217,7 +212,7 @@ TEST_CASE("sha256 of nothing is the well known empty hash") {
     CHECK(digest[31] == 0x55);
 }
 
-// hkdf
+// HKDF-SHA256
 
 TEST_CASE("hkdf matches the reference output") {
     bhop::types::x25519_key_t  ikm{};
@@ -267,7 +262,7 @@ TEST_CASE("hkdf output depends on every input") {
     CHECK(std::memcmp(&changed, &reference, sizeof(changed)) != 0);
 }
 
-// x25519
+// X25519
 
 TEST_CASE("x25519 matches RFC 7748 section 6.1") {
     bhop::types::x25519_key_t from_alice{};
@@ -310,7 +305,7 @@ TEST_CASE("x25519 refuses a peer key that gives an all zero secret") {
     CHECK_FALSE(x25519::get_shared_secret(zero_point, priv, secret));
 }
 
-// ed25519
+// Ed25519
 
 TEST_CASE("ed25519 public key from seed (RFC 8032)") {
     bhop::types::ed25519_key_t pub{};
@@ -369,14 +364,14 @@ TEST_CASE("ed25519 rejects what it should reject") {
     }
 }
 
-// aes-128-ccm
+// AES-128-CCM
 
 namespace {
 
     struct ccm_vector_t {
-        std::span<const uint8_t> plaintext;
-        std::span<const uint8_t> ciphertext;
-        std::span<const uint8_t> tag;
+        std::span<const uint8_t>    plaintext;
+        std::span<const uint8_t>    ciphertext;
+        bhop::types::aes_auth_tag_t tag{};
     };
 
     consteval bhop::types::aes_aad_data_t ccm_aad() {
@@ -394,14 +389,11 @@ namespace {
         CHECK(std::memcmp(tag.data(), ccm_data.tag.data(), tag.size()) == 0);
 
         // Decryption of the reference gives the plaintext back
-        std::array<uint8_t, 233>    plaintext{};
-        bhop::types::aes_auth_tag_t reference_tag{};
-        std::ranges::copy_n(ccm_data.tag.data(), reference_tag.size(), reference_tag.data());
-
+        std::array<uint8_t, 233> plaintext{};
         CHECK(ossl::aes_t::decrypt(CCM_KEY,
                                    CCM_NONCE,
                                    ccm_aad(),
-                                   reference_tag,
+                                   ccm_data.tag,
                                    {plaintext.data(), ccm_data.plaintext.size()},
                                    ccm_data.ciphertext));
         CHECK(std::memcmp(plaintext.data(), ccm_data.plaintext.data(), ccm_data.plaintext.size()) == 0);
@@ -459,26 +451,26 @@ TEST_CASE("aes-ccm decrypt rejects anything that was changed") {
 }
 
 TEST_CASE("aes-ccm round trip with random keys") {
-    bhop::types::aes_key_t      key{};
-    bhop::types::aes_nonce_t    nonce{};
-    bhop::types::aes_aad_data_t aad = ccm_aad();
+    bhop::types::aes_key_t   key{};
+    bhop::types::aes_nonce_t nonce{};
+    std::array<uint8_t, 100> message{};
+
     ossl::rng_t::get(key);
     ossl::rng_t::get(nonce);
-
-    std::array<uint8_t, 100> message{};
     ossl::rng_t::get(message);
+
     std::array<uint8_t, 100>    encrypted{};
     std::array<uint8_t, 100>    decrypted{};
     bhop::types::aes_auth_tag_t tag{};
 
-    ossl::aes_t::encrypt(key, nonce, aad, tag, message, encrypted);
+    ossl::aes_t::encrypt(key, nonce, ccm_aad(), tag, message, encrypted);
+    REQUIRE(ossl::aes_t::decrypt(key, nonce, ccm_aad(), tag, decrypted, encrypted));
 
-    REQUIRE(ossl::aes_t::decrypt(key, nonce, aad, tag, decrypted, encrypted));
     CHECK(decrypted == message);
     CHECK(encrypted != message);
 }
 
-// rng
+// RNG
 
 TEST_CASE("the OpenSSL rng does not return the same bytes twice") {
     std::array<uint8_t, 32> first{};

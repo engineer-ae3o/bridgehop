@@ -279,13 +279,13 @@ namespace bhop::active {
             m_sessions.close_all();
             m_cache.erase();
             m_node_timer.cancel_all();
-            m_file_storage.deinit();
-            system_t::secure_memset(utils::get_byte_span(m_device_identity));
+            system_t::secure_memset(utils::get_byte_span(m_debug_counter));
             system_t::secure_memset(utils::get_byte_span(m_packet_id_salt));
+            system_t::secure_memset(utils::get_byte_span(m_device_identity));
+            m_file_storage.deinit();
             m_config.timer.deinit();
-            m_config.filesystem.deinit();
             m_config.transport.deinit();
-            m_debug_counter  = {};
+            m_config.filesystem.deinit();
             m_is_initialized = false;
         }
 
