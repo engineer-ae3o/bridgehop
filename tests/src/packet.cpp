@@ -7,6 +7,7 @@
 #include "utils/packet.hpp"
 
 #include <array>
+#include <utility>
 
 
 namespace pkt = bhop::packet;
@@ -15,7 +16,7 @@ namespace c   = bhop::constants;
 namespace {
 
     template<std::size_t N>
-    std::array<uint8_t, N> make_indexed_packet() {
+    consteval std::array<uint8_t, N> make_indexed_packet() {
         std::array<uint8_t, N> packet{};
         for (std::size_t i = 0; i < N; i++) {
             packet[i] = static_cast<uint8_t>(i);
@@ -34,7 +35,7 @@ TEST_CASE("packet type values match the spec (5.1)") {
 }
 
 TEST_CASE("frame byte is packet type in the high nibble and version in the low nibble") {
-    const auto frame_byte = [](pkt::type_t type) {
+    constexpr auto frame_byte = [](pkt::type_t type) {
         return (static_cast<uint32_t>(type) << c::PACKET_TYPE_BIT_POS) | (c::BRIDGEHOP_VERSION << c::VERSION_BIT_POS);
     };
     CHECK(frame_byte(pkt::type_t::MESSAGE_DATA) == c::MESSAGE_DATA_PACKET_FRAME_BYTE);
@@ -76,20 +77,17 @@ TEST_CASE("header fields") {
     CHECK(static_cast<pkt::type_t>((header->frame_byte >> c::PACKET_TYPE_BIT_POS) & c::PACKET_TYPE_BIT_MASK) ==
           pkt::type_t::MESSAGE_ACK);
 
-    const bhop::types::node_id_prefix_t expected_sender = {1, 2, 3, 4};
-    const bhop::types::node_id_prefix_t expected_target = {5, 6, 7, 8};
+    constexpr bhop::types::node_id_prefix_t expected_sender = {1, 2, 3, 4};
+    constexpr bhop::types::node_id_prefix_t expected_target = {5, 6, 7, 8};
     CHECK(header->sender_id_prefix == expected_sender);
     CHECK(header->target_id_prefix == expected_target);
 }
 
 TEST_CASE("handshake body layout (spec 5.2)") {
-    const auto  packet = make_indexed_packet<c::HANDSHAKE_FULL_PACKET_SIZE>();
-    const auto* body   = pkt::get_handshake_body(packet);
+    constexpr auto packet = make_indexed_packet<c::HANDSHAKE_FULL_PACKET_SIZE>();
+    const auto*    body   = pkt::get_handshake_body(packet);
 
-    // Fields that are wider than a byte are copied out first, a packed field can't be bound to a reference
-    const uint64_t counter = body->handshake_counter;
-
-    CHECK(counter == 0x11100F0E0D0C0B0AULL); // bytes 0x0A..0x11, little endian
+    CHECK(body->handshake_counter == 0x11100F0E0D0C0B0AULL); // bytes 0x0A..0x11, little endian
     CHECK(body->x25519_pub_key[0] == 0x12);
     CHECK(body->x25519_pub_key[31] == 0x31);
     CHECK(body->ed25519_signature.R[0] == 0x32);
@@ -99,17 +97,16 @@ TEST_CASE("handshake body layout (spec 5.2)") {
 }
 
 TEST_CASE("data body layout (spec 5.3)") {
-    const auto  packet = make_indexed_packet<40>();
-    const auto* body   = pkt::get_message_body(packet);
+    constexpr auto packet = make_indexed_packet<40>();
+    const auto*    body   = pkt::get_message_body(packet);
 
-    const uint32_t counter = body->send_counter;
-    CHECK(counter == 0x0D0C0B0Au); // bytes 0x0A..0x0D
+    CHECK(body->send_counter == 0x0D0C0B0Au); // bytes 0x0A..0x0D
     CHECK(body->auth_tag[0] == 0x0E);
     CHECK(body->auth_tag[7] == 0x15);
 }
 
 TEST_CASE("message ciphertext starts after the 22 byte overhead") {
-    const auto packet = make_indexed_packet<40>();
+    constexpr auto packet = make_indexed_packet<40>();
 
     const auto ciphertext = pkt::get_message_ciphertext(packet);
     REQUIRE(ciphertext.size() == 18u);
@@ -123,22 +120,20 @@ TEST_CASE("message ciphertext starts after the 22 byte overhead") {
 }
 
 TEST_CASE("ack body layout (spec 5.4)") {
-    const auto  packet = make_indexed_packet<c::MESSAGE_ACK_FULL_PACKET_SIZE>();
-    const auto* body   = pkt::get_message_ack_body(packet);
+    constexpr auto packet = make_indexed_packet<c::MESSAGE_ACK_FULL_PACKET_SIZE>();
+    const auto*    body   = pkt::get_message_ack_body(packet);
 
-    const uint32_t counter = body->send_counter;
-    CHECK(counter == 0x0D0C0B0Au);
+    CHECK(body->send_counter == 0x0D0C0B0Au);
     CHECK(body->auth_tag[0] == 0x0E);
     CHECK(body->message_auth_tag[0] == 0x16);
     CHECK(body->message_auth_tag[7] == 0x1D);
 }
 
 TEST_CASE("close body layout (spec 5.5)") {
-    const auto  packet = make_indexed_packet<c::CLOSE_FULL_PACKET_SIZE>();
-    const auto* body   = pkt::get_close_body(packet);
+    constexpr auto packet = make_indexed_packet<c::CLOSE_FULL_PACKET_SIZE>();
+    const auto*    body   = pkt::get_close_body(packet);
 
-    const uint32_t counter = body->send_counter;
-    CHECK(counter == 0x0D0C0B0Au);
+    CHECK(body->send_counter == 0x0D0C0B0Au);
     CHECK(body->auth_tag[0] == 0x0E);
-    CHECK(static_cast<uint8_t>(body->reason) == 0x16);
+    CHECK(std::to_underlying(body->reason) == 0x16);
 }

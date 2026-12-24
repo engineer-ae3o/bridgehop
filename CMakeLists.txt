@@ -22,15 +22,21 @@ set(BRIDGEHOP_SANITIZER "" CACHE STRING
     "Sanitizer to enable (empty, address, undefined, thread)")
 set_property(CACHE BRIDGEHOP_SANITIZER PROPERTY STRINGS "" address undefined thread)
 
+# Turn off CMake scanning for modules
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
 # Build flags for the different build configurations
 set(CMAKE_C_FLAGS_DEBUG "-O0 -g3 -ggdb -DDEBUG")
-set(CMAKE_C_FLAGS_RELEASE "-O3 -flto -DNDEBUG")
+set(CMAKE_C_FLAGS_RELEASE "-O3 -DNDEBUG")
 
 set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
 set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE}")
 
-# Turn off CMake scanning for modules
-set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+# Enable link time optimization
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+    add_compile_options(-flto=auto)
+    add_link_options(-flto=auto)
+endif()
 
 # Warnings
 function(bh_flags langs ids)
@@ -139,16 +145,9 @@ set_target_properties(${BUILD_ELF_NAME} PROPERTIES
 add_subdirectory(bridgehop/)
 target_link_libraries(${BUILD_ELF_NAME} PUBLIC bridgehop)
 
-# Process and link the BridgeHop simulator
-if(RUN_SIMULATOR)
-add_subdirectory(host/simulator/)
-target_compile_definitions(${BUILD_ELF_NAME} PUBLIC RUN_SIMULATOR)
-target_link_libraries(${BUILD_ELF_NAME} PUBLIC simulator)
-endif()
-
 # Process and link the BridgeHop test suite
 if(BUILD_TESTS)
-add_subdirectory(host/test/)
+add_subdirectory(tests/)
 target_compile_definitions(${BUILD_ELF_NAME} PUBLIC BUILD_TESTS)
 target_link_libraries(${BUILD_ELF_NAME} PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,tests>")
 endif()
@@ -173,8 +172,7 @@ add_custom_target(cppcheck
         --file-filter=${CMAKE_SOURCE_DIR}/bridgehop/active/**
         --file-filter=${CMAKE_SOURCE_DIR}/bridgehop/passive/**
         --file-filter=${CMAKE_SOURCE_DIR}/bridgehop/utils/**
-        --file-filter=${CMAKE_SOURCE_DIR}/host/test/src/**
-        --file-filter=${CMAKE_SOURCE_DIR}/host/simulator/src/**
+        --file-filter=${CMAKE_SOURCE_DIR}/tests/src/**
         --output-file=${CMAKE_BINARY_DIR}/cppcheck_report.txt
         --checkers-report=${CMAKE_BINARY_DIR}/cppcheck_checks.txt
     COMMENT "Running static analysis..."

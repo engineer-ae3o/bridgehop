@@ -36,42 +36,43 @@ TEST_CASE("contact slot layout") {
 }
 
 TEST_CASE("a default contact slot is unused") {
-    const active::contact_slot_t slot{};
+    constexpr active::contact_slot_t slot{};
     CHECK_FALSE(slot.used);
-    const uint64_t counter = slot.handshake_counter;
+    constexpr uint64_t counter = slot.handshake_counter;
     CHECK(counter == 0u);
 }
 
 TEST_CASE("event data can hold each kind of payload") {
-    const auto peer = helpers::make_id(0x11);
+    constexpr auto peer = helpers::make_id(0x11);
 
     SUBCASE("a node id") {
-        const active::event_data_t data = peer;
+        constexpr active::event_data_t data = peer;
         CHECK(std::holds_alternative<bhop::types::node_id_t>(data));
     }
     SUBCASE("a message send result") {
-        const active::event_data_t data = active::msg_send_event_t{peer, 5};
+        constexpr active::event_data_t data = active::msg_send_event_t{peer, 5};
         REQUIRE(std::holds_alternative<active::msg_send_event_t>(data));
         CHECK(std::get<active::msg_send_event_t>(data).second == 5u);
     }
     SUBCASE("a received message") {
-        const std::array<uint8_t, 3> message = {1, 2, 3};
-        const active::event_data_t   data    = active::msg_recv_data_t{peer, message};
+        constexpr std::array<uint8_t, 3> message = {1, 2, 3};
+        const active::event_data_t       data    = active::msg_recv_data_t{peer, message};
         REQUIRE(std::holds_alternative<active::msg_recv_data_t>(data));
         CHECK(std::get<active::msg_recv_data_t>(data).second.size() == 3u);
     }
     SUBCASE("a session close") {
-        const active::event_data_t data = active::session_close_t{peer, bhop::types::close_reason_t::IDLE_TIMEOUT};
+        constexpr active::event_data_t data = active::session_close_t{peer, bhop::types::close_reason_t::IDLE_TIMEOUT};
         REQUIRE(std::holds_alternative<active::session_close_t>(data));
         CHECK(std::get<active::session_close_t>(data).second == bhop::types::close_reason_t::IDLE_TIMEOUT);
     }
 }
 
 TEST_CASE("a default config has nothing set") {
-    const config_t config{};
+    constexpr config_t config{};
 
-    const bool has_sink = (config.event_sink != nullptr);
-    const bool has_arg  = (config.arg != nullptr);
+    constexpr bool has_sink = (config.event_sink != nullptr);
+    constexpr bool has_arg  = (config.arg != nullptr);
+
     CHECK_FALSE(config.is_first_boot);
     CHECK_FALSE(has_sink);
     CHECK_FALSE(has_arg);

@@ -22,6 +22,7 @@
 #include <cstring>
 #include <optional>
 #include <expected>
+#include <algorithm>
 
 
 namespace bhop::active {
@@ -468,7 +469,7 @@ namespace bhop::active {
 
             // The device's node ID is the first couple of bytes of the SHA256 of the Ed25519 public key
             types::node_id_t derived_peer_node_id;
-            std::memcpy(derived_peer_node_id.data(), digest.data(), derived_peer_node_id.size());
+            std::ranges::copy_n(digest.data(), derived_peer_node_id.size(), derived_peer_node_id.data());
 
             return derived_peer_node_id;
         }

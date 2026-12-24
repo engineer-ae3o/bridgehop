@@ -20,10 +20,10 @@ namespace bhop::constants {
 
     // The version of this library as its being implemented
     constexpr inline uint32_t BRIDGEHOP_VERSION_MAJOR = 0;
-    constexpr inline uint32_t BRIDGEHOP_VERSION_MINOR = 6;
+    constexpr inline uint32_t BRIDGEHOP_VERSION_MINOR = 7;
     constexpr inline uint32_t BRIDGEHOP_VERSION_PATCH = 0;
 
-    constexpr inline std::string_view BRIDGEHOP_VERSION_STR = "v0.6.0";
+    constexpr inline std::string_view BRIDGEHOP_VERSION_STR = "v0.7.0";
 
     // Bit positions of the various fields in the hop count field of the packet header
     constexpr inline uint32_t HOP_COUNT_BIT_POS  = 0;
@@ -79,19 +79,7 @@ namespace bhop::constants {
     constexpr inline uint32_t         HKDF_OUTPUT_LEN_BYTES   = (AES_KEY_LEN_BYTES * 2) + (AES_NONCE_LEN_BYTES * 2);
     constexpr inline std::string_view BRIDGEHOP_HKDF_INFO_STR = "BridgeHop-v1";
     constexpr inline std::array<uint8_t, BRIDGEHOP_HKDF_INFO_STR.size()> BRIDGEHOP_HKDF_INFO_STR_ARRAY = {
-        'B',
-        'r',
-        'i',
-        'd',
-        'g',
-        'e',
-        'H',
-        'o',
-        'p',
-        '-',
-        'v',
-        '1',
-    };
+        'B', 'r', 'i', 'd', 'g', 'e', 'H', 'o', 'p', '-', 'v', '1'};
 
     // Assymetric crypto keys and signature sizes. Covers the public and private keys
     constexpr inline uint32_t X25519_KEY_LEN_BYTES             = 32;

@@ -5,6 +5,7 @@
 #include "active/filesystem.hpp"
 
 #include <cstring>
+#include <algorithm>
 
 
 namespace {
@@ -15,14 +16,14 @@ namespace {
     // On disk, one contact slot is: used (1 byte) | node id (12) | handshake counter (8) = 21 bytes
     constexpr std::size_t SLOT_SIZE = 21;
 
-    bhop::types::node_id_t make_id(uint8_t fill) {
+    consteval bhop::types::node_id_t make_id(uint8_t fill) {
         bhop::types::node_id_t node_id{};
         node_id.fill(fill);
         return node_id;
     }
 
     // The n-th distinct ID
-    bhop::types::node_id_t make_numbered_id(uint32_t n) {
+    constexpr bhop::types::node_id_t make_numbered_id(uint32_t n) {
         bhop::types::node_id_t node_id{};
         node_id[0] = static_cast<uint8_t>(n);
         node_id[1] = static_cast<uint8_t>(n >> 8);
@@ -39,7 +40,7 @@ namespace {
         }
     };
 
-    std::span<const uint8_t> contacts_file() {
+    constexpr std::span<const uint8_t, fake::filesystem_t::FILE_SIZE> contacts_file() {
         return fake::filesystem_t::contents(bhop::types::file_t::CONTACTS);
     }
 
@@ -72,18 +73,23 @@ TEST_CASE("add_contact") {
         REQUIRE(fixture.storage.add_contact(make_id(0x77)) == err_t::ERR_OK);
 
         const auto file = contacts_file();
-        CHECK(file[0] == 1); // used
+        CHECK(static_cast<bool>(file[0])); // used
         for (std::size_t i = 1; i <= 12; i++) {
             CHECK(file[i] == 0x77); // node ID
         }
         uint64_t counter = 0xFF;
-        std::memcpy(&counter, file.data() + 13, sizeof(counter));
+        std::ranges::copy_n(file.data() + 13, sizeof(counter), reinterpret_cast<uint8_t*>(&counter));
         CHECK(counter == 0u);
     }
     SUBCASE("puts the next contact in the next slot") {
         REQUIRE(fixture.storage.add_contact(make_id(0x11)) == err_t::ERR_OK);
         REQUIRE(fixture.storage.add_contact(make_id(0x22)) == err_t::ERR_OK);
 
+        // make_id(0x11)
+        CHECK(contacts_file()[0] == 1);
+        CHECK(contacts_file()[1] == 0x11);
+
+        // make_id(0x22)
         CHECK(contacts_file()[SLOT_SIZE] == 1);
         CHECK(contacts_file()[SLOT_SIZE + 1] == 0x22);
     }
@@ -152,7 +158,8 @@ TEST_CASE("update_peer_handshake_counter") {
         CHECK(counter_in_ram == 7u);
 
         uint64_t counter_in_file = 0;
-        std::memcpy(&counter_in_file, contacts_file().data() + 13, sizeof(counter_in_file));
+        std::ranges::copy_n(
+            contacts_file().data() + 13, sizeof(counter_in_file), reinterpret_cast<uint8_t*>(&counter_in_file));
         CHECK(counter_in_file == 7u);
     }
     SUBCASE("keeps the contact") {
@@ -224,6 +231,7 @@ TEST_CASE("contacts survive a reboot") {
     CHECK(after_reboot.get_num_contacts() == 2u);
     CHECK(after_reboot.is_contact_stored(make_id(1)));
     CHECK(after_reboot.is_contact_stored(make_id(2)));
+
     const auto slot = after_reboot.get_full_id_from_prefix(storage_t::get_prefix(make_id(2)), 0);
     REQUIRE(slot.has_value());
     const uint64_t counter = slot->handshake_counter;

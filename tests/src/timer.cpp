@@ -9,15 +9,8 @@
 
 namespace {
 
-    using passive_timer_t = bhop::node_timer_t<fake::mutex_t, fake::timers_t, fake::transport_t, false>;
     using active_timer_t  = bhop::node_timer_t<fake::mutex_t, fake::timers_t, fake::transport_t, true>;
-
-    struct passive_fixture_t {
-        fake::mutex_t     mutex;
-        fake::timers_t    timers;
-        fake::transport_t transport;
-        passive_timer_t   node_timer{mutex, timers, transport};
-    };
+    using passive_timer_t = bhop::node_timer_t<fake::mutex_t, fake::timers_t, fake::transport_t, false>;
 
     struct active_fixture_t {
         fake::mutex_t     mutex;
@@ -26,8 +19,15 @@ namespace {
         active_timer_t    node_timer{mutex, timers, transport};
     };
 
+    struct passive_fixture_t {
+        fake::mutex_t     mutex;
+        fake::timers_t    timers;
+        fake::transport_t transport;
+        passive_timer_t   node_timer{mutex, timers, transport};
+    };
+
     // packet[i] == i, except byte 0 which is the hop byte
-    consteval std::array<uint8_t, 20> make_packet(uint8_t hop_byte) {
+    consteval auto make_packet(uint8_t hop_byte) {
         std::array<uint8_t, 20> packet{};
         for (std::size_t i = 0; i < packet.size(); i++) {
             packet[i] = static_cast<uint8_t>(i);
@@ -54,10 +54,9 @@ TEST_CASE("relay_pending_packet sends a copy, with the hop count lowered, when t
 
     // The buffer the packet came from can be reused as soon as the call returns
     packet.fill(0xFF);
-
     fake::timers_t::fire_all();
-
     REQUIRE(fake::transport_t::sent_count == 1u);
+
     const auto sent = fake::transport_t::sent_packet(0);
     REQUIRE(sent.size() == 20u);
     CHECK(sent[0] == 0xA4); // only the hop count changed, reserved bits are kept
@@ -69,6 +68,7 @@ TEST_CASE("relay_pending_packet sends a copy, with the hop count lowered, when t
 TEST_CASE("the relay callback takes the mutex while it transmits") {
     fake::reset_all();
     passive_fixture_t fixture;
+
     REQUIRE(fixture.node_timer.relay_pending_packet(make_packet(0x05), 10));
     REQUIRE(fake::mutex_t::take_count == 0u);
 
@@ -82,8 +82,8 @@ TEST_CASE("the relay callback takes the mutex while it transmits") {
 TEST_CASE("the timer slot is free again after the packet was sent") {
     fake::reset_all();
     passive_fixture_t fixture;
-    REQUIRE(fixture.node_timer.relay_pending_packet(make_packet(0x05), 10));
 
+    REQUIRE(fixture.node_timer.relay_pending_packet(make_packet(0x05), 10));
     fake::timers_t::fire_all();
 
     CHECK(fake::timers_t::count == 0u);
@@ -132,8 +132,10 @@ TEST_CASE("relay_pending_packet fails when every slot is in use") {
 TEST_CASE("cancel_all stops every pending relay") {
     fake::reset_all();
     passive_fixture_t fixture;
+
     REQUIRE(fixture.node_timer.relay_pending_packet(make_packet(0x05), 10));
     REQUIRE(fixture.node_timer.relay_pending_packet(make_packet(0x06), 10));
+    REQUIRE(fake::timers_t::count == 2u);
 
     fixture.node_timer.cancel_all();
 
@@ -155,8 +157,8 @@ TEST_CASE("destroying the node timer cancels pending relays") {
 TEST_CASE("start_session_timer starts a timer for a session") {
     fake::reset_all();
     active_fixture_t fixture;
-    int              fired = 0;
 
+    int        fired  = 0;
     const auto handle = fixture.node_timer.start_session_timer(0, count_callback, &fired, 500);
 
     CHECK(fake::timers_t::is_active(handle));
@@ -171,11 +173,17 @@ TEST_CASE("start_session_timer starts a timer for a session") {
 TEST_CASE("starting a session timer again replaces the previous one") {
     fake::reset_all();
     active_fixture_t fixture;
-    int              fired = 0;
 
-    const auto first  = fixture.node_timer.start_session_timer(0, count_callback, &fired, 500);
+    int        fired = 0;
+    const auto first = fixture.node_timer.start_session_timer(0, count_callback, &fired, 500);
+    CHECK(fake::timers_t::last_timeout_ms == 500);
+    CHECK(fake::timers_t::count == 1u);
+
     const auto second = fixture.node_timer.start_session_timer(0, count_callback, &fired, 900);
+    CHECK(fake::timers_t::last_timeout_ms == 900);
+    CHECK(fake::timers_t::count == 1u);
 
+    // Both now refer to the same timer
     CHECK(fake::timers_t::is_active(first));
     CHECK(fake::timers_t::is_active(second));
     CHECK(fake::timers_t::count == 1u);
@@ -184,8 +192,8 @@ TEST_CASE("starting a session timer again replaces the previous one") {
 TEST_CASE("sessions have independent timers") {
     fake::reset_all();
     active_fixture_t fixture;
-    int              fired = 0;
 
+    int        fired   = 0;
     const auto timer_0 = fixture.node_timer.start_session_timer(0, count_callback, &fired, 500);
     const auto timer_1 = fixture.node_timer.start_session_timer(1, count_callback, &fired, 500);
     REQUIRE(fake::timers_t::count == 2u);
@@ -208,8 +216,8 @@ TEST_CASE("end_session_timer on a session without a timer does nothing") {
 TEST_CASE("free_session_timer_handle forgets the handle without cancelling the timer") {
     fake::reset_all();
     active_fixture_t fixture;
-    int              fired = 0;
 
+    int        fired  = 0;
     const auto handle = fixture.node_timer.start_session_timer(0, count_callback, &fired, 500);
     fixture.node_timer.free_session_timer_handle(0);
 
@@ -223,14 +231,15 @@ TEST_CASE("free_session_timer_handle forgets the handle without cancelling the t
 TEST_CASE("cancel_all on an active node stops session timers and pending relays") {
     fake::reset_all();
     active_fixture_t fixture;
-    int              fired = 0;
 
+    int fired = 0;
     (void)fixture.node_timer.start_session_timer(0, count_callback, &fired, 500);
     (void)fixture.node_timer.start_session_timer(1, count_callback, &fired, 500);
+    REQUIRE(fake::timers_t::count == 2u);
+
     REQUIRE(fixture.node_timer.relay_pending_packet(make_packet(0x05), 10));
     REQUIRE(fake::timers_t::count == 3u);
 
     fixture.node_timer.cancel_all();
-
     CHECK(fake::timers_t::count == 0u);
 }

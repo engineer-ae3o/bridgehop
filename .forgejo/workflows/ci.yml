@@ -16,8 +16,12 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Install OpenSSL
+        run: apt-get update && apt-get install -y --no-install-recommends libssl-dev
+
       - name: Build all presets
-        run: bash scripts/all.sh
+        if: always()
+        run: bash scripts/build.sh
 
       - name: Tests (debug)
         if: always()

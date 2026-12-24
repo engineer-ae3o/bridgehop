@@ -7,27 +7,41 @@
 
 #include <array>
 
+
 namespace {
 
     using cache_t      = bhop::dedupe::cache_t<fake::system_t, 64>;
     using node_timer_t = bhop::node_timer_t<fake::mutex_t, fake::timers_t, fake::transport_t, false>;
 
     struct fixture_t {
-        fake::mutex_t              mutex;
-        fake::timers_t             timers;
-        fake::transport_t          transport;
-        node_timer_t               node_timer{mutex, timers, transport};
-        cache_t                    cache;
-        uint32_t                   debug_counter{};
+        cache_t  cache;
+        uint32_t debug_counter{};
+
+        fake::mutex_t     mutex;
+        fake::timers_t    timers;
+        fake::transport_t transport;
+
+        node_timer_t node_timer{mutex, timers, transport};
+
         bhop::types::sha256_salt_t salt{};
 
-        fixture_t() {
+        constexpr fixture_t() {
             salt.fill(0x5A);
         }
     };
 
     // hop byte first, then 15 bytes that depend on `tag`
-    std::array<uint8_t, 16> make_packet(uint8_t hop_byte, uint8_t tag) {
+    consteval auto make_packet(uint8_t hop_byte, uint8_t tag) {
+        std::array<uint8_t, 16> packet{};
+        packet[0] = hop_byte;
+        for (std::size_t i = 1; i < packet.size(); i++) {
+            packet[i] = static_cast<uint8_t>(tag + i);
+        }
+        return packet;
+    }
+
+    // Same as make_packet(...) above, but allowed to run at runtime
+    auto make_packet_runtime(uint8_t hop_byte, uint8_t tag) {
         std::array<uint8_t, 16> packet{};
         packet[0] = hop_byte;
         for (std::size_t i = 1; i < packet.size(); i++) {
@@ -40,13 +54,13 @@ namespace {
 
 TEST_CASE("packet id is the first 8 bytes of SHA256(salt + packet from byte 1)") {
     fake::reset_all();
-    fixture_t  fixture;
-    const auto packet = make_packet(0x05, 1);
+    fixture_t      fixture;
+    constexpr auto packet = make_packet(0x05, 1);
 
     const auto packet_id = bhop::utils::get_packet_id<fake::sha256_t>(packet, fixture.salt);
 
-    bhop::types::sha256_digest_t digest{};
-    fake::sha256_t::hash(std::span<const uint8_t>{packet.data() + 1, packet.size() - 1}, fixture.salt, digest);
+    const auto digest =
+        fake::sha256_t::get_hash(std::span<const uint8_t>{packet.data() + 1, packet.size() - 1}, fixture.salt);
     CHECK(std::memcmp(packet_id.data(), digest.data(), packet_id.size()) == 0);
 }
 
@@ -70,11 +84,11 @@ TEST_CASE("packet id changes with any other byte and with the salt") {
     const auto original = bhop::utils::get_packet_id<fake::sha256_t>(packet, fixture.salt);
 
     SUBCASE("frame byte") {
-        packet[1] ^= 0x01;
+        *(packet.begin() + 1) ^= 0x01;
         CHECK(bhop::utils::get_packet_id<fake::sha256_t>(packet, fixture.salt) != original);
     }
     SUBCASE("last byte") {
-        packet[15] ^= 0x01;
+        *(packet.end() - 1) ^= 0x01;
         CHECK(bhop::utils::get_packet_id<fake::sha256_t>(packet, fixture.salt) != original);
     }
     SUBCASE("salt") {
@@ -85,16 +99,15 @@ TEST_CASE("packet id changes with any other byte and with the salt") {
 
 TEST_CASE("drop_or_cache_packet caches a new packet and drops a repeat") {
     fake::reset_all();
-    fixture_t  fixture;
-    const auto packet = make_packet(0x05, 1);
+    fixture_t fixture;
 
-    CHECK_FALSE(
-        bhop::utils::drop_or_cache_packet<fake::sha256_t>(packet, fixture.cache, fixture.debug_counter, fixture.salt));
+    CHECK_FALSE(bhop::utils::drop_or_cache_packet<fake::sha256_t>(
+        make_packet(0x05, 1), fixture.cache, fixture.debug_counter, fixture.salt));
     CHECK(fixture.cache.get_num_of_used_slots() == 1u);
     CHECK(fixture.debug_counter == 0u);
 
-    CHECK(
-        bhop::utils::drop_or_cache_packet<fake::sha256_t>(packet, fixture.cache, fixture.debug_counter, fixture.salt));
+    CHECK(bhop::utils::drop_or_cache_packet<fake::sha256_t>(
+        make_packet(0x05, 1), fixture.cache, fixture.debug_counter, fixture.salt));
     CHECK(fixture.cache.get_num_of_used_slots() == 1u);
     CHECK(fixture.debug_counter == 1u);
 }
@@ -121,41 +134,42 @@ TEST_CASE("a different packet is not a repeat") {
 
 TEST_CASE("a packet is heard again after it has left the cache") {
     fake::reset_all();
-    fixture_t  fixture;
-    const auto packet = make_packet(0x05, 1);
+
+    fixture_t      fixture;
+    constexpr auto packet = make_packet(0x05, 1);
 
     CHECK_FALSE(
         bhop::utils::drop_or_cache_packet<fake::sha256_t>(packet, fixture.cache, fixture.debug_counter, fixture.salt));
-    fake::system_t::now += bhop::config::DEDUPE_CACHE_ENTRY_TIMEOUT_MS;
+    fake::system_t::time_now_ms += bhop::config::DEDUPE_CACHE_ENTRY_TIMEOUT_MS;
     CHECK_FALSE(
         bhop::utils::drop_or_cache_packet<fake::sha256_t>(packet, fixture.cache, fixture.debug_counter, fixture.salt));
 }
 
 TEST_CASE("relay_packet drops a packet whose hop count is 0") {
     fake::reset_all();
-    fixture_t  fixture;
-    const auto packet = make_packet(0x00, 1);
+
+    fixture_t      fixture;
+    constexpr auto packet = make_packet(0x00, 1);
 
     bhop::utils::relay_packet<fake::sha256_t, fake::rng_t>(packet, fixture.node_timer, fixture.cache, fixture.salt);
-
     CHECK(fake::timers_t::count == 0u);
 }
 
 TEST_CASE("relay_packet ignores the reserved bits when checking the hop count") {
     fake::reset_all();
-    fixture_t  fixture;
-    const auto packet = make_packet(0xA0, 1); // reserved bits set, hop count 0
+
+    fixture_t      fixture;
+    constexpr auto packet = make_packet(0xA0, 1); // reserved bits set, hop count 0
 
     bhop::utils::relay_packet<fake::sha256_t, fake::rng_t>(packet, fixture.node_timer, fixture.cache, fixture.salt);
-
     CHECK(fake::timers_t::count == 0u);
 }
 
 TEST_CASE("relay_packet sends the packet later with the hop count lowered by one") {
     fake::reset_all();
-    fixture_t  fixture;
-    const auto packet = make_packet(0x03, 1);
 
+    fixture_t      fixture;
+    constexpr auto packet = make_packet(0x03, 1);
     bhop::utils::relay_packet<fake::sha256_t, fake::rng_t>(packet, fixture.node_timer, fixture.cache, fixture.salt);
 
     // Nothing is sent until the delay is over
@@ -163,8 +177,8 @@ TEST_CASE("relay_packet sends the packet later with the hop count lowered by one
     CHECK(fake::transport_t::sent_count == 0u);
 
     fake::timers_t::fire_all();
-
     REQUIRE(fake::transport_t::sent_count == 1u);
+
     const auto sent = fake::transport_t::sent_packet(0);
     REQUIRE(sent.size() == packet.size());
     CHECK(sent[0] == 0x02);
@@ -192,7 +206,7 @@ TEST_CASE("relay delay is inside the configured interval") {
     SUBCASE("any random value stays inside") {
         for (uint8_t tag = 0; tag < 10; tag++) {
             bhop::utils::relay_packet<fake::sha256_t, fake::rng_t>(
-                make_packet(0x05, tag), fixture.node_timer, fixture.cache, fixture.salt);
+                make_packet_runtime(0x05, tag), fixture.node_timer, fixture.cache, fixture.salt);
             CHECK(fake::timers_t::last_timeout_ms >= bhop::config::PROPAGATION_DELAY_MIN_MS);
             CHECK(fake::timers_t::last_timeout_ms <= bhop::config::PROPAGATION_DELAY_MAX_MS);
         }
@@ -205,7 +219,7 @@ TEST_CASE("when no timer is free the packet is removed from the cache and droppe
 
     // Use up every relay slot
     for (uint32_t i = 0; i < bhop::config::MAX_PENDING_PACKETS_TO_RELAY; i++) {
-        const auto packet = make_packet(0x05, static_cast<uint8_t>(i));
+        const auto packet = make_packet_runtime(0x05, static_cast<uint8_t>(i));
         REQUIRE_FALSE(bhop::utils::drop_or_cache_packet<fake::sha256_t>(
             packet, fixture.cache, fixture.debug_counter, fixture.salt));
         bhop::utils::relay_packet<fake::sha256_t, fake::rng_t>(packet, fixture.node_timer, fixture.cache, fixture.salt);
@@ -213,8 +227,8 @@ TEST_CASE("when no timer is free the packet is removed from the cache and droppe
     REQUIRE(fake::timers_t::count == bhop::config::MAX_PENDING_PACKETS_TO_RELAY);
 
     // One more
-    const auto extra    = make_packet(0x05, 100);
-    const auto extra_id = bhop::utils::get_packet_id<fake::sha256_t>(extra, fixture.salt);
+    constexpr auto extra    = make_packet(0x05, 100);
+    const auto     extra_id = bhop::utils::get_packet_id<fake::sha256_t>(extra, fixture.salt);
     REQUIRE_FALSE(
         bhop::utils::drop_or_cache_packet<fake::sha256_t>(extra, fixture.cache, fixture.debug_counter, fixture.salt));
     REQUIRE(fixture.cache.is_packet_present(extra_id));

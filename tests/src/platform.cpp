@@ -81,9 +81,9 @@ TEST_CASE("x25519 secret derivation has to report success with a bool") {
 }
 
 TEST_CASE("system ticks are 32 or 64 bits") {
-    CHECK(bhop::platform::tick<uint32_t>);
-    CHECK(bhop::platform::tick<uint64_t>);
-    CHECK_FALSE(bhop::platform::tick<uint16_t>);
-    CHECK_FALSE(bhop::platform::tick<int>);
+    CHECK(bhop::platform::tick_type<uint32_t>);
+    CHECK(bhop::platform::tick_type<uint64_t>);
+    CHECK_FALSE(bhop::platform::tick_type<uint16_t>);
+    CHECK_FALSE(bhop::platform::tick_type<int>);
     CHECK_FALSE(bhop::platform::system<system_with_16_bit_ticks_t>);
 }

@@ -7,6 +7,7 @@
 #include "active/types.hpp"
 #include "utils/platform.hpp"
 
+#include <ranges>
 #include <cstring>
 #include <cstdint>
 #include <optional>
@@ -152,9 +153,9 @@ namespace bhop::active {
         }
 
         // Gets the prefix of a given node ID
-        [[nodiscard]] static types::node_id_prefix_t get_prefix(const types::node_id_t& node_id) {
+        [[nodiscard]] static constexpr types::node_id_prefix_t get_prefix(const types::node_id_t& node_id) {
             types::node_id_prefix_t prefix;
-            std::memcpy(prefix.data(), node_id.data(), prefix.size());
+            std::ranges::copy_n(node_id.begin(), prefix.size(), prefix.begin());
             return prefix;
         }
 
