@@ -131,7 +131,7 @@ Things to know:
 
 - The transport MUST hand over only packets that passed the radio's own integrity check (the CRC). The protocol has no checksum of its own.
 - Received packets MUST be passed to the library from a thread, not from an interrupt handler, because handling a packet involves cryptography. If your radio signals reception from an interrupt, defer to a thread first (spec 10).
-- The library asks for timers: one for each session and one for each packet waiting to be relayed. That is `MAX_ACTIVE_SESSIONS + MAX_PENDING_PACKETS_TO_RELAY` for an active node (28 by default) and `MAX_PENDING_PACKETS_TO_RELAY` for a passive node (20 by default). The platform must be able to provide that many at once. If it cannot create a timer, the library drops the packet.
+- The library asks for timers: one for each session and one for each packet waiting to be relayed. That is `MAX_ACTIVE_SESSIONS + MAX_PENDING_PACKETS_TO_RELAY` for an active node (28 by default) and `MAX_PENDING_PACKETS_TO_RELAY` for a passive node (20 by default). The platform must be able to provide that many at once.
 - Every device in a network MUST use the same `TRANSPORT_MTU_BYTES`. There is no way to agree on it over the air.
 - The tick returned by `now_ms` can be 32 or 64 bits. It changes the node size (section 7).
 
@@ -171,7 +171,7 @@ The functions of the active node:
 | Function | What it does |
 |---|---|
 | `init`, `deinit` | Start and stop the node. `deinit` closes all sessions. |
-| `add_contact`, `delete_contact` | Manage the contact list. Deleting a contact closes its session. |
+| `add_contact`, `delete_contact` | Manage the contact list. Deleting a contact closes any open session we may have with it. |
 | `is_contact_stored`, `get_num_contacts` | Ask about the contact list. |
 | `open(peer)` | Start a session. Returns at once. The result arrives as an event. |
 | `close(peer, force)` | Close a session. A session that is still pending has no keys yet, so it can only be dropped, which needs `force = true`. |
@@ -283,17 +283,3 @@ These are properties of the protocol, listed in spec 12, that are worth knowing 
 - Anyone listening can see who talks to whom (the prefixes), how big the packets are and when they are sent. They cannot read the messages.
 - A relay does not check packets, so anyone can make a node relay junk. A forged packet fails its check at the target and changes nothing, but it still costs airtime. Jamming and flooding are limited by rate limits only.
 - IDs are 12 bytes, which gives 96 bits of strength. How IDs are exchanged between people is up to the application.
-
-## 14. Status
-
-The passive node is complete. The active node can create its identity, manage contacts, send and answer handshakes, derive session keys, send messages and close sessions.
-
-Still to do in `active/session.hpp`:
-
-- handling received messages, confirmations and close packets (the handlers exist as placeholders)
-- sending confirmations
-- the receive window
-- promoting a tentative session on the first valid data packet
-- the session timers. `reschedule` and `on_timer_expiry` are placeholders.
-
-The tests for these are in `../tests/src/session.cpp` and `../tests/src/integration.cpp`, and are switched off until the code is ready. The test vectors in spec 13 are still undecided.

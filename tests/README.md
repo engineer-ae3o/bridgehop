@@ -9,7 +9,7 @@ There are 219 test cases in 18 files. 166 are enabled and pass. The other 53 are
 | Path | What it is |
 |---|---|
 | `CMakeLists.txt` | Lists the test files and builds them into a static library called `tests`. |
-| `runner.hpp` | Declares `test::runner`, the function `main.cpp` calls to run everything. |
+| `runner.hpp` | Declares `test::runner(argc, argv)`, the function `main.cpp` calls to run everything. |
 | `doctest/` | The doctest framework (version 2.5.3), copied into the repository with its license. |
 | `src/` | All test code (section 2). |
 
@@ -23,13 +23,13 @@ The tests use doctest. A test is a `TEST_CASE`. Inside it, `CHECK` records a fai
 |---|---|
 | `platform.hpp` | The fake platform (section 3). Used by the unit tests. |
 | `helpers.hpp` | `peer_t`, the event log, and small packet helpers (section 5). |
-| `ossl_crypto.hpp` | Real cryptography for the platform concepts, written on OpenSSL. |
+| `ossl_crypto.hpp` | Real cryptography for the platform concepts, written with OpenSSL. |
 | `sim_world.hpp` | The simulated radio network (section 6). Used by the integration tests. |
-| `runner.cpp` | Holds the doctest main code and `test::runner`, which runs every enabled test case. |
+| `runner.cpp` | Holds the doctest main code and the `test::runner(argc, argv)` impl, which runs every enabled test case. |
 
 ### 2.2 Test files
 
-The columns show how many test cases each file has.
+The columns show how many test cases each file has and what they test.
 
 | File | Cases | What it tests |
 |---|---|---|
@@ -45,12 +45,12 @@ The columns show how many test cases each file has.
 | `platform.cpp` | 7 | The platform concepts themselves: a good platform is accepted, and one with a missing or wrong piece is rejected. |
 | `rate_limit.cpp` | 9 | The handshake rate limit table: exact interval, restart on re-add, independent peers, eviction, expiry, clock value 0. |
 | `filesystem.cpp` | 8 | The contact list on top of the filesystem: add, delete, saved handshake counters, prefix lookup, survival across a reboot, wiping on first boot. |
-| `active_types.cpp` | 6 | The layout of the two saved files (it is the on-flash format), the default contact slot, event data, and the event sink call. |
+| `active_types.cpp` | 6 | The layout of the two saved files (its on-flash format), the default contact slot, event data, and the event sink call. |
 | `active_node.cpp` | 25 | The active node as a whole: identity creation, reload and damage detection, contacts, errors before `init`, `open`, `send` and `close` with and without a contact, relaying and dropping packets, handshakes from contacts and strangers, and that every public call takes and releases the mutex exactly once. |
 | `passive_node.cpp` | 15 | The passive node: relay after a delay with a lower hop count, repeats, hop count 0, expiry of cache entries, bad sizes, busy relay slots, `deinit`, and the mutex. |
 | `ossl_crypto.cpp` | 17 | Known-answer tests for the OpenSSL crypto port (section 4). |
-| `session.cpp` | 32 | The session layer on its own. **Switched off.** |
-| `integration.cpp` | 21 | Whole networks. **Switched off.** |
+| `session.cpp` | 32 | The session layer on its own. |
+| `integration.cpp` | 21 | Whole networks. |
 
 ## 3. The fake platform (`platform.hpp`)
 
@@ -69,7 +69,7 @@ What each fake does:
 | Piece | What it does |
 |---|---|
 | `system_t` | A clock the test moves by hand (`time_now_ms`, starting at 1000, because the library keeps 0 for itself). |
-| `rng_t` | A fixed-seed generator. It can also return one fixed byte, so a test can force the relay delay to its minimum (0x00) or maximum (0xFF). |
+| `rng_t` | A fixed-seed generator. It can also return one fixed byte, so a test can force the relay delay to its minimum (0x00) or maximum (0xFF) or some other value in-between. |
 | `sha256_t`, `ed25519_t`, `x25519_t`, `aes_t` | The fake crypto above. `x25519_t` can be told to return an all zero secret. |
 | `transport_t` | Records every packet sent (up to 64). `inject` acts like the radio receiving one. |
 | `timers_t` | A pool of 64 timers. Nothing fires on its own: the test calls `fire`, `fire_first` or `fire_all`. |
@@ -96,13 +96,13 @@ It also checks that anything that was changed is rejected (ciphertext, tag, asso
 
 **`peer_t` plays the node on the other end of a conversation.** It builds packets by hand, using the byte offsets from the spec (the `offset::` constants), and the fake crypto. It builds handshake initiations and responses, derives the session keys, and seals and opens data, confirmation and close packets. It does not use the library's session code.
 
-That is deliberate. If the test used the library to build the packet it is checking, a bug in packet building would be in both places and the test would pass. Do not change `peer_t` to call library code.
+That is deliberate. If the test used the library to build the packet it is checking, a bug in packet building would be in both places and the test would pass.
 
-**`event_log_t`** collects every event the library reports. Give its `sink` function and the log's address to the config. Then ask it `count_of`, `last_of` or `has_message_received`.
+**`event_log_t`** collects every event the library reports. Its log address and event sink function are passed to the node. `count_of(...)`, `last_of(...)` or `has_message_received(...)` can then be queried to get information on the events.
 
 **Other helpers:**
 
-- `make_identity(byte)` makes a full identity the way a node does on first boot.
+- `make_identity(seed)` makes a full identity the way a node does on first boot using a 1 byte seed.
 - `make_foreign_packet(...)` makes a packet addressed to nobody we know, for relay tests.
 - `sent_packet(i)` copies out the i-th packet the library gave to the transport.
 - `count_sent_with_frame_byte(...)` counts sent packets of one type.
@@ -118,11 +118,11 @@ The integration tests need several nodes talking to each other. `sim::world_t` i
 - **Fault injection.** `set_drop_filter` lets a test drop chosen packets (for example every confirmation going to one node). `inject` puts a packet in front of a node, optionally delayed, for replay tests.
 - **Seeded randomness.** The world seeds a SplitMix64 generator, so a failing run can be repeated exactly. The seed sweep test prints the seed.
 - **Observation.** The world records every transmission: `count_tx` and `find_tx` by node and frame byte. It also reports how many timers a node had running at the same time (`peak_timers`) and how many packets were dropped.
-- **Each node has its own platform objects.** They hold a pointer to the world and the node's index, and nothing is static except the clock and the random generator. Any number of nodes works, up to 8.
+- **Each node has its own platform objects.** They hold a pointer to the world and the node's index, and nothing is static except the clock and the random generator. Any number of nodes works, up to 8 (configurable).
 
 `active_harness_t` and `passive_harness_t` bundle a node with everything it points at: its flash, its mutex and its event log. A harness must not be moved or copied. It has `boot`, `shutdown` and `reboot` (a power cycle that brings the identity, contacts and handshake counter back from flash) and `add_contact`.
 
-The limits are 8 nodes, 256 timers, 256 packets in flight and 512 traced packets. Hitting one fails the test with a message to raise it. `run_for` also stops after 10,000 steps, so a node that keeps re-arming a timer with a delay of 0 cannot freeze the test.
+The limits are 8 nodes, 256 timers, 256 packets in flight and 512 traced packets (configurable). Hitting one fails the test with a message to raise it. `run_for` also stops after 10,000 steps (configurable), so a node that keeps re-arming a timer with a delay of 0 cannot freeze the test.
 
 Two checks run at the end of the integration tests: every lock was released and no node ever took its mutex twice, and no node needed more timers at once than `MAX_TIMERS_PER_ACTIVE_NODES` or `MAX_TIMERS_PER_PASSIVE_NODES` promises the platform will provide.
 
@@ -146,7 +146,11 @@ Two checks run at the end of the integration tests: every lock was released and 
 A <------> P <------> B
 ```
 
-A few tests add a direct A to B link, for a second path. They cover:
+And for other tests, for a second path,
+
+```
+A <------> B
+```
 
 - start up and a session opening across the relay
 - a cut path, and a node that has not added the other as a contact
@@ -165,7 +169,7 @@ When a part of the session layer is finished, enable the matching file in `CMake
 
 From the project root, `scripts/tests-debug.sh` builds and runs them. The executable accepts the normal doctest options. For example:
 
-```
+```bash
 ./build/tests-debug/bridgehop.elf --list-test-cases
 ./build/tests-debug/bridgehop.elf --test-case="*relay*"
 ./build/tests-debug/bridgehop.elf --test-case="*rate limit*" --success
@@ -176,10 +180,10 @@ The runner returns non zero if any test fails. The CI runs the debug build, the 
 ## 9. Adding a test
 
 1. Put it in the file for the part you are testing, or start a new file and add it to `SRCS` in `CMakeLists.txt`.
-2. For unit tests, start the test case with `fake::reset_all();`.
+2. For unit tests that use or rely on the fake platform impl, start the test case with `fake::reset_all();`.
 3. Build expected packets with `peer_t` or by hand from the spec. Do not call the library to make the answer it is being checked against.
 4. Put the spec section in the test name when the test is about a rule in the spec, for example `(spec 7.4)`.
 5. Use the integration network when the behaviour depends on time, several nodes or the radio. Give it a fixed seed.
 6. If you change a default in `utils/config.hpp` on purpose, update the number in the `defaults match the spec` test in `config.cpp`.
 7. If you add a platform concept or change one, update the fake and the OpenSSL port. The static assertions will tell you.
-8. Run the debug, release and sanitizer builds before you push.
+8. Run the debug, release and sanitizer builds.
