@@ -17,6 +17,15 @@ private:
     uint8_t internal = 0;
 
 public:
+    stateful_t()  = default;
+    ~stateful_t() = default;
+
+    stateful_t(const stateful_t&)            = delete;
+    stateful_t& operator=(const stateful_t&) = delete;
+
+    stateful_t(stateful_t&&)            = default;
+    stateful_t& operator=(stateful_t&&) = default;
+
     // For all
     void init() {
         (void)internal;

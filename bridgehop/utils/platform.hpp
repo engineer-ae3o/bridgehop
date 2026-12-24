@@ -25,7 +25,7 @@ namespace bhop::platform {
 
     template<class T>
     concept transport =
-        std::default_initializable<T> &&
+        std::movable<T> && !std::copyable<T> &&
         requires(
             T& type, std::span<const uint8_t> packet, void (*callback)(void*, std::span<const uint8_t>), void* ctx) {
             // init initializes necessary state used by the transport object and deinit tears them down
@@ -40,45 +40,49 @@ namespace bhop::platform {
         };
 
     template<class T>
-    concept timer = std::default_initializable<T> && requires(T&                type,
-                                                              T::timer_handle_t timer,
-                                                              void (*callback)(void*, typename T::timer_handle_t),
-                                                              void*    ctx,
-                                                              uint32_t timeout_ms) {
-        typename T::timer_handle_t;
-        // init should initialize necessary state used by the timer object and deinit tears them down
-        // deinit should also cancel all pending timers if there are any left. The timers should
-        // be created as oneshot timers. The library will re-register them when needed.
-        { type.init() };
-        { type.deinit() };
-        // Register a callback to be called after a timeout. Returns the handle of the created timer.
-        // The timer for the callback should be started immediately.
-        // The number of timers an application should provide for use of the library is
-        // equal to MAX_ACTIVE_SESSIONS + MAX_PENDING_PACKETS_TO_RELAY (utils/config.hpp)
-        // Since the timer is oneshot, its resources should be freed after the callback has run
-        { type.create_start_timer(callback, ctx, timeout_ms) } -> std::same_as<typename T::timer_handle_t>;
-        // Cancels and deletes an already created and running timer with its handle
-        { type.delete_timer(timer) };
-    };
+    concept timer = std::movable<T> && !std::copyable<T> &&
+                    requires(T&                type,
+                             T::timer_handle_t timer,
+                             void (*callback)(void*, typename T::timer_handle_t),
+                             void*    ctx,
+                             uint32_t timeout_ms) {
+                        typename T::timer_handle_t;
+                        // init should initialize necessary state used by the timer object and deinit tears them down
+                        // deinit should also cancel all pending timers if there are any left. The timers should
+                        // be created as oneshot timers. The library will re-register them when needed.
+                        { type.init() };
+                        { type.deinit() };
+                        // Register a callback to be called after a timeout. Returns the handle of the created timer.
+                        // The timer for the callback should be started immediately.
+                        // The number of timers an application should provide for use of the library is
+                        // equal to MAX_ACTIVE_SESSIONS + MAX_PENDING_PACKETS_TO_RELAY (utils/config.hpp)
+                        // Since the timer is oneshot, its resources should be freed after the callback has run
+                        {
+                            type.create_start_timer(callback, ctx, timeout_ms)
+                        } -> std::same_as<typename T::timer_handle_t>;
+                        // Cancels and deletes an already created and running timer with its handle
+                        { type.delete_timer(timer) };
+                    };
 
     template<class T>
-    concept filesystem = std::default_initializable<T> && requires(T&                       type,
-                                                                   types::file_t            file,
-                                                                   std::span<uint8_t>       rw_data,
-                                                                   std::span<const uint8_t> ro_data,
-                                                                   uint32_t                 offset) {
-        // init opens (or creates on first boot) used files by the library and deinits closes them
-        { type.init() };
-        { type.deinit() };
-        // Read and write into files used by this library. By the time the application calls into this
-        // library, these files should have already been opened. Errors on file ops should be handled by
-        // the caller since those failure modes are invisible to the library and are implementation details.
-        { type.read(file, rw_data, offset) };
-        { type.write(file, ro_data, offset) };
-    };
+    concept filesystem = std::movable<T> && !std::copyable<T> &&
+                         requires(T&                       type,
+                                  types::file_t            file,
+                                  std::span<uint8_t>       rw_data,
+                                  std::span<const uint8_t> ro_data,
+                                  uint32_t                 offset) {
+                             // init opens (or creates on first boot) used files by the library and deinits closes them
+                             { type.init() };
+                             { type.deinit() };
+                             // Read and write into files used by this library. By the time the application calls into this
+                             // library, these files should have already been opened. Errors on file ops should be handled by
+                             // the caller since those failure modes are invisible to the library and are implementation details.
+                             { type.read(file, rw_data, offset) };
+                             { type.write(file, ro_data, offset) };
+                         };
 
     template<class T>
-    concept mutex = std::default_initializable<T> && requires(T& type) {
+    concept mutex = std::movable<T> && !std::copyable<T> && requires(T& type) {
         // init sets up the mutex object and deinit tears them down
         { type.init() };
         { type.deinit() };

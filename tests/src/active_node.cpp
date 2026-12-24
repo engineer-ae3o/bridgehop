@@ -38,11 +38,15 @@ namespace {
     constexpr uint8_t STARTING_HOP_COUNT = 0x05;
 
     constexpr config_t make_config(event_log_t& events, bool is_first_boot = true) {
-        config_t config{};
-        config.is_first_boot = is_first_boot;
-        config.event_sink    = event_log_t::sink;
-        config.arg           = &events;
-        return config;
+        return config_t{
+            .is_first_boot = is_first_boot,
+            .event_sink    = event_log_t::sink,
+            .arg           = &events,
+            .transport     = fake::transport_t{},
+            .filesystem    = fake::filesystem_t{},
+            .timer         = fake::timers_t{},
+            .mutex         = fake::mutex_t{},
+        };
     }
 
     // The n-th distinct ID
@@ -102,17 +106,14 @@ TEST_CASE("first boot creates an identity and saves it (spec 4)") {
 }
 
 TEST_CASE("init refuses a config without an event sink") {
-    fake::reset_all();
-    config_t config{};
-    config.is_first_boot = true;
-    node_t node(config);
+    event_log_t events;
+    node_t      node(make_config(events));
 
     CHECK(node.init() == err_t::ERR_INVALID_ARG);
     CHECK_FALSE(node.get_our_node_id().has_value());
 }
 
 TEST_CASE("init and deinit") {
-    fake::reset_all();
     event_log_t events;
     node_t      node(make_config(events));
 
@@ -136,7 +137,6 @@ TEST_CASE("init and deinit") {
 }
 
 TEST_CASE("the identity survives a reboot") {
-    fake::reset_all();
     event_log_t            events;
     bhop::types::node_id_t first_id{};
     {

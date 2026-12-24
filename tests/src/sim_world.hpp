@@ -400,54 +400,90 @@ namespace sim {
     };
 
     // Per node platform pieces. Plain structs with a pointer to the world and the node's index
-    struct transport_t {
+    class transport_t {
+    public:
         using rx_callback_t = sim::rx_callback_t;
 
-        world_t* world = nullptr;
-        uint32_t node  = 0;
+        transport_t(world_t* world, uint32_t node) : m_world(world), m_node(node) {
+        }
+
+        ~transport_t() = default;
+
+        transport_t(const transport_t&)            = delete;
+        transport_t& operator=(const transport_t&) = delete;
+
+        transport_t(transport_t&&)            = default;
+        transport_t& operator=(transport_t&&) = default;
 
         void init(rx_callback_t callback, void* ctx) const {
-            world->attach(node, callback, ctx);
+            m_world->attach(m_node, callback, ctx);
         }
 
         void deinit() const {
-            world->detach(node);
+            m_world->detach(m_node);
         }
 
         void transmit(std::span<const uint8_t> packet) const {
-            world->transmit(node, packet);
+            m_world->transmit(m_node, packet);
         }
+
+    private:
+        world_t* m_world = nullptr;
+        uint32_t m_node  = 0;
     };
 
-    struct timers_t {
+    class timers_t {
+    public:
         using timer_handle_t = uint32_t;
         using callback_t     = timer_callback_t;
 
-        world_t* world = nullptr;
-        uint32_t node  = 0;
+        timers_t(world_t* world, uint32_t node) : m_world(world), m_node(node) {
+        }
+
+        ~timers_t() = default;
+
+        timers_t(const timers_t&)            = delete;
+        timers_t& operator=(const timers_t&) = delete;
+
+        timers_t(timers_t&&)            = default;
+        timers_t& operator=(timers_t&&) = default;
 
         void init() const {
         }
 
         void deinit() const {
-            world->timers_delete_of(node);
+            m_world->timers_delete_of(m_node);
         }
 
         timer_handle_t create_start_timer(callback_t callback, void* ctx, uint32_t timeout_ms) const {
-            return world->timer_create(node, callback, ctx, timeout_ms);
+            return m_world->timer_create(m_node, callback, ctx, timeout_ms);
         }
 
         void delete_timer(timer_handle_t handle) const {
-            world->timer_delete(handle);
+            m_world->timer_delete(handle);
         }
+
+    private:
+        world_t* m_world = nullptr;
+        uint32_t m_node  = 0;
     };
 
     struct fs_storage_t {
-        std::array<std::array<uint8_t, 16uz * 1024>, 2> files{};
+        std::array<std::array<uint8_t, 12uz * 1024>, 2> files{};
     };
 
-    struct filesystem_t {
-        fs_storage_t* storage = nullptr;
+    class filesystem_t {
+    public:
+        filesystem_t(fs_storage_t* storage) : m_storage(storage) {
+        }
+
+        ~filesystem_t() = default;
+
+        filesystem_t(const filesystem_t&)            = delete;
+        filesystem_t& operator=(const filesystem_t&) = delete;
+
+        filesystem_t(filesystem_t&&)            = default;
+        filesystem_t& operator=(filesystem_t&&) = default;
 
         void init() const {
         }
@@ -456,18 +492,21 @@ namespace sim {
         }
 
         void read(bhop::types::file_t file, std::span<uint8_t> data, uint32_t offsetset) const {
-            REQUIRE((offsetset + data.size()) <= storage->files[0].size());
-            std::ranges::copy_n(storage->files[std::to_underlying(file)].data() + offsetset,
+            REQUIRE((offsetset + data.size()) <= m_storage->files[0].size());
+            std::ranges::copy_n(m_storage->files[std::to_underlying(file)].data() + offsetset,
                                 static_cast<long>(data.size()),
                                 data.data());
         }
 
         void write(bhop::types::file_t file, std::span<const uint8_t> data, uint32_t offsetset) const {
-            REQUIRE((offsetset + data.size()) <= storage->files[0].size());
+            REQUIRE((offsetset + data.size()) <= m_storage->files[0].size());
             std::ranges::copy_n(data.data(),
                                 static_cast<long>(data.size()),
-                                storage->files[std::to_underlying(file)].data() + offsetset);
+                                m_storage->files[std::to_underlying(file)].data() + offsetset);
         }
+
+    private:
+        fs_storage_t* m_storage = nullptr;
     };
 
     struct mutex_state_t {
@@ -477,8 +516,18 @@ namespace sim {
         uint32_t max_depth{};
     };
 
-    struct mutex_t {
-        mutex_state_t* state = nullptr;
+    class mutex_t {
+    public:
+        mutex_t(mutex_state_t* state) : m_state(state) {
+        }
+
+        ~mutex_t() = default;
+
+        mutex_t(const mutex_t&)            = delete;
+        mutex_t& operator=(const mutex_t&) = delete;
+
+        mutex_t(mutex_t&&)            = default;
+        mutex_t& operator=(mutex_t&&) = default;
 
         void init() const {
         }
@@ -487,18 +536,21 @@ namespace sim {
         }
 
         void take() const {
-            state->takes++;
-            state->depth++;
-            state->max_depth = std::max(state->depth, state->max_depth);
-            REQUIRE(state->depth == 1);
-            REQUIRE(state->max_depth == 1);
+            m_state->takes++;
+            m_state->depth++;
+            m_state->max_depth = std::max(m_state->depth, m_state->max_depth);
+            REQUIRE(m_state->depth == 1);
+            REQUIRE(m_state->max_depth == 1);
         }
 
         void give() const {
-            state->gives++;
-            state->depth--;
-            REQUIRE(state->depth == 0);
+            m_state->gives++;
+            m_state->depth--;
+            REQUIRE(m_state->depth == 0);
         }
+
+    private:
+        mutex_state_t* m_state = nullptr;
     };
 
     static_assert(bhop::platform::transport<transport_t>);
@@ -509,17 +561,18 @@ namespace sim {
     static_assert(bhop::platform::rng<rng_t>);
 
     // The node types under test
-    using active_node_t    = bhop::active::node_t<transport_t,
-                                                  filesystem_t,
-                                                  timers_t,
-                                                  mutex_t,
-                                                  ossl::aes_t,
-                                                  ossl::ed25519_t,
-                                                  ossl::x25519_t<rng_t>,
-                                                  rng_t,
-                                                  ossl::sha256_t,
-                                                  system_t>;
-    using active_config_t  = bhop::active::config_t<transport_t, filesystem_t, timers_t, mutex_t>;
+    using active_node_t   = bhop::active::node_t<transport_t,
+                                                 filesystem_t,
+                                                 timers_t,
+                                                 mutex_t,
+                                                 ossl::aes_t,
+                                                 ossl::ed25519_t,
+                                                 ossl::x25519_t<rng_t>,
+                                                 rng_t,
+                                                 ossl::sha256_t,
+                                                 system_t>;
+    using active_config_t = bhop::active::config_t<transport_t, filesystem_t, timers_t, mutex_t>;
+
     using passive_node_t   = bhop::passive::node_t<transport_t, timers_t, mutex_t, rng_t, ossl::sha256_t, system_t>;
     using passive_config_t = bhop::passive::config_t<transport_t, timers_t, mutex_t>;
 
@@ -547,16 +600,17 @@ namespace sim {
 
         // Starts the node. A first boot creates a new identity, a later boot loads the one in `storage`.
         void boot(bool is_first_boot) {
-            active_config_t config{};
-            config.is_first_boot = is_first_boot;
-            config.event_sink    = helpers::event_log_t::sink;
-            config.arg           = &events;
-            config.transport     = transport_t{.world = &world, .node = index};
-            config.timer         = timers_t{.world = &world, .node = index};
-            config.filesystem    = filesystem_t{&storage};
-            config.mutex         = mutex_t{&lock};
+            active_config_t config = {
+                .is_first_boot = is_first_boot,
+                .event_sink    = helpers::event_log_t::sink,
+                .arg           = &events,
+                .transport     = transport_t{&world, index},
+                .filesystem    = filesystem_t{&storage},
+                .timer         = timers_t{&world, index},
+                .mutex         = mutex_t{&lock},
+            };
+            node.emplace(std::move(config));
 
-            node.emplace(config);
             REQUIRE(node->init() == err_t::ERR_OK);
         }
 
@@ -588,12 +642,13 @@ namespace sim {
         std::optional<passive_node_t> node;
 
         passive_harness_t(world_t& the_world, uint32_t node_index) : world(the_world), index(node_index) {
-            passive_config_t config{};
-            config.transport = transport_t{.world = &world, .node = index};
-            config.timer     = timers_t{.world = &world, .node = index};
-            config.mutex     = mutex_t{&lock};
+            passive_config_t config = {
+                .transport = transport_t{&world, index},
+                .timer     = timers_t{&world, index},
+                .mutex     = mutex_t{&lock},
+            };
+            node.emplace(std::move(config));
 
-            node.emplace(config);
             REQUIRE(node->init() == err_t::ERR_OK);
         }
     };
