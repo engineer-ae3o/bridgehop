@@ -2,7 +2,7 @@ FROM node:22-trixie-slim AS base
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ca-certificates wget git gcc g++ binutils make python3 python3-pip \
+      ca-certificates wget git gcc g++ binutils make python3 python3-pip libssl-dev \
  && rm -rf /var/lib/apt/lists/*
 
 FROM base AS cppcheck
