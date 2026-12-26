@@ -9,15 +9,12 @@ jobs:
     runs-on: codeberg-small
 
     container:
-      image: elishaakemu/bridgehop-ci:v3
+      image: elishaakemu/bridgehop-ci:v4
 
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-
-      - name: Install OpenSSL
-        run: apt-get update && apt-get install -y --no-install-recommends libssl-dev
 
       - name: Build all presets
         if: always()
