@@ -1,14 +1,19 @@
-FROM node:22-trixie-slim AS base
+FROM node:24-trixie-slim AS base
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates wget git gcc g++ binutils make python3 python3-pip \
+      openssl libssl-dev ccache \
  && rm -rf /var/lib/apt/lists/*
 
-FROM base AS cppcheck
+FROM base AS tools
+ARG CMAKE_VERSION=4.5.1
+ARG NINJA_VERSION=1.13.2
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --break-system-packages --resume-retries 10 --retries 10 --timeout 60 \
-      "cmake==4.5.1" "ninja==1.13.2"
+      "cmake==${CMAKE_VERSION}" "ninja==${NINJA_VERSION}"
+
+FROM tools AS cppcheck
 ARG CPPCHECK_VERSION=2.23.0
 WORKDIR /tmp
 RUN wget -qO- https://github.com/cppcheck-opensource/cppcheck/archive/refs/tags/${CPPCHECK_VERSION}.tar.gz | tar xz \
@@ -17,21 +22,18 @@ RUN wget -qO- https://github.com/cppcheck-opensource/cppcheck/archive/refs/tags/
  && cmake --build b --target cppcheck \
  && cmake --install b
 
-FROM base AS final
-RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --break-system-packages --resume-retries 10 --retries 10 --timeout 60 \
-      "cmake==4.5.1" "ninja==1.13.2"
+FROM tools AS final
+ARG CLANG_FORMAT_VERSION=23
 RUN mkdir -p /etc/apt/keyrings \
  && wget -qO /etc/apt/keyrings/apt.llvm.org.asc https://apt.llvm.org/llvm-snapshot.gpg.key \
- && echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] https://apt.llvm.org/trixie/ llvm-toolchain-trixie-23 main" \
+ && echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] https://apt.llvm.org/trixie/ llvm-toolchain-trixie-${CLANG_FORMAT_VERSION} main" \
       > /etc/apt/sources.list.d/llvm.list \
  && apt-get update \
- && apt-get install -y --no-install-recommends clang-format-23 \
- && ln -s /usr/bin/clang-format-23 /usr/local/bin/clang-format \
+ && apt-get install -y --no-install-recommends clang-format-${CLANG_FORMAT_VERSION} \
+ && ln -s /usr/bin/clang-format-${CLANG_FORMAT_VERSION} /usr/local/bin/clang-format \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=cppcheck /opt/cppcheck /opt/cppcheck
 RUN ln -s /opt/cppcheck/bin/cppcheck /usr/local/bin/cppcheck \
  && printf 'int main(void) { return 0; }\n' > /tmp/smoke.c \
  && cppcheck --error-exitcode=1 /tmp/smoke.c \
  && rm /tmp/smoke.c
- 
