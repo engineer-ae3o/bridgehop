@@ -1,0 +1,48 @@
+name: CI
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Format, Analysis, Build, Test
+    runs-on: ubuntu-latest
+
+    container:
+      image: elishaakemu/bridgehop-ci:v4
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Trust workspace
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Build all presets
+        if: ${{ !cancelled() }}
+        run: bash scripts/build.sh
+
+      - name: Tests (debug)
+        if: ${{ !cancelled() }}
+        run: bash scripts/tests-debug.sh
+
+      - name: Tests (release)
+        if: ${{ !cancelled() }}
+        run: bash scripts/tests-release.sh
+
+      - name: Sanitizers
+        if: ${{ !cancelled() }}
+        run: bash scripts/sanitizer.sh
+
+      - name: Check formatting
+        if: ${{ !cancelled() }}
+        run: |
+          FILES=$(git ls-files '*.c' '*.cc' '*.cpp' '*.h' '*.hpp')
+          [ -z "$FILES" ] || echo "$FILES" | xargs clang-format --style=file --dry-run --Werror
+
+      - name: Cppcheck
+        if: ${{ !cancelled() }}
+        run: bash scripts/cppcheck.sh
