@@ -17,7 +17,6 @@ ci:
       bash scripts/tests-debug.sh || status=1
       bash scripts/tests-release.sh || status=1
       bash scripts/sanitizer.sh || status=1
-      FILES=$(git ls-files '*.c' '*.cc' '*.cpp' '*.h' '*.hpp')
-      [ -z "$FILES" ] || echo "$FILES" | xargs clang-format --style=file --dry-run --Werror || status=1
+      bash scripts/format-check.sh || status=1
       bash scripts/cppcheck.sh || status=1
       exit $status
