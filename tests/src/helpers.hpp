@@ -137,10 +137,10 @@ namespace helpers {
     }
 
     // Get the number of packets "sent" with the given frame byte
-    [[nodiscard]] constexpr uint32_t count_sent_with_frame_byte(fake::transport_t& transport, uint8_t frame_byte) {
+    [[nodiscard]] constexpr uint32_t count_sent_with_frame_byte(uint8_t frame_byte) {
         uint32_t total = 0;
-        for (uint32_t i = 0; i < transport.sent_count; i++) {
-            if (transport.sent_packet(i)[offset::FRAME_BYTE] == frame_byte) {
+        for (uint32_t i = 0; i < fake::transport_t::sent_count; i++) {
+            if (fake::transport_t::sent_packet(i)[offset::FRAME_BYTE] == frame_byte) {
                 total++;
             }
         }
