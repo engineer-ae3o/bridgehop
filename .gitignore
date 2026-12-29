@@ -9,6 +9,5 @@ compile_commands.json
 *.map
 *.lst
 .cache/
-.clangd
 CMakeFiles/
 CMakeCache.txt

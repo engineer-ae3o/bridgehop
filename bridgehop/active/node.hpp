@@ -34,7 +34,7 @@ namespace bhop::active {
              platform::system      system_t>
     class node_t {
     public:
-        explicit node_t(const config_t<transport_t, filesystem_t, timers_t, mutex_t>& config) : m_config(config) {
+        explicit node_t(config_t<transport_t, filesystem_t, timers_t, mutex_t>&& config) : m_config(std::move(config)) {
             // The mutex has to be initialized from the creation of the object till its destruction
             m_config.mutex.init();
         }
@@ -46,8 +46,9 @@ namespace bhop::active {
 
         node_t(const node_t&)            = delete;
         node_t& operator=(const node_t&) = delete;
-        node_t(node_t&&)                 = delete;
-        node_t& operator=(node_t&&)      = delete;
+
+        node_t(node_t&&)            = default;
+        node_t& operator=(node_t&&) = default;
 
         // Initialize the library as an active node
         types::error_t init() {

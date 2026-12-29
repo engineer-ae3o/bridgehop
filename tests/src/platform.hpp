@@ -9,7 +9,7 @@
 //   - both sides of a handshake derive the same keys
 //
 // All fakes keep their state in static members, because the library copies the config
-// (and with it the transport/timer/filesystem objects) into the node. Call fake::reset_all()
+// (and with it the transport/timer/filesystem objects) into the node.
 // at the top of every TEST_CASE.
 
 #include "../doctest/doctest.hpp"
@@ -250,7 +250,6 @@ namespace fake {
         }
     };
 
-    // NOLINTBEGIN(readability-convert-member-functions-to-static)
     // transport: records every transmitted packet. inject() acts like the radio receiving one.
     struct transport_record_t {
         std::array<uint8_t, bhop::config::TRANSPORT_MTU_BYTES> bytes{};
@@ -258,16 +257,25 @@ namespace fake {
     };
 
     struct transport_t {
+        transport_t()  = default;
+        ~transport_t() = default;
+
+        transport_t(const transport_t&)            = delete;
+        transport_t& operator=(const transport_t&) = delete;
+
+        transport_t(transport_t&&)            = default;
+        transport_t& operator=(transport_t&&) = default;
+
         using rx_callback_t = void (*)(void*, std::span<const uint8_t>);
 
         static constexpr uint32_t MAX_RECORDS = 64;
 
-        static inline std::array<transport_record_t, MAX_RECORDS> sent{};
+        std::array<transport_record_t, MAX_RECORDS> sent{};
 
-        static inline uint32_t      sent_count     = 0;
-        static inline rx_callback_t callback       = nullptr;
-        static inline void*         context        = nullptr;
-        static inline bool          is_initialized = false;
+        uint32_t      sent_count     = 0;
+        rx_callback_t callback       = nullptr;
+        void*         context        = nullptr;
+        bool          is_initialized = false;
 
         void init(rx_callback_t rx_callback, void* ctx) {
             REQUIRE_FALSE(is_initialized);
@@ -292,21 +300,14 @@ namespace fake {
         }
 
         // Test side helpers
-        static std::span<const uint8_t> sent_packet(uint32_t index) {
+        std::span<const uint8_t> sent_packet(uint32_t index) {
             REQUIRE(index < sent_count);
             return {sent[index].bytes.data(), sent[index].size};
         }
 
-        static void inject(std::span<const uint8_t> packet) {
+        void inject(std::span<const uint8_t> packet) const {
             REQUIRE(callback != nullptr);
             callback(context, packet);
-        }
-
-        static void reset() {
-            sent_count     = 0;
-            callback       = nullptr;
-            context        = nullptr;
-            is_initialized = false;
         }
     };
 
@@ -320,17 +321,26 @@ namespace fake {
     };
 
     struct timers_t {
+        timers_t()  = default;
+        ~timers_t() = default;
+
+        timers_t(const timers_t&)            = delete;
+        timers_t& operator=(const timers_t&) = delete;
+
+        timers_t(timers_t&&)            = default;
+        timers_t& operator=(timers_t&&) = default;
+
         using timer_handle_t = uint32_t;
         using callback_t     = void (*)(void*, timer_handle_t);
         using entry_t        = timer_entry_t;
 
         static constexpr uint32_t MAX_TIMERS = 64;
 
-        static inline std::array<entry_t, MAX_TIMERS> entries{};
+        std::array<entry_t, MAX_TIMERS> entries{};
 
-        static inline uint32_t count           = 0;
-        static inline uint32_t last_timeout_ms = 0;
-        static inline bool     is_initialized  = false;
+        uint32_t count           = 0;
+        uint32_t last_timeout_ms = 0;
+        bool     is_initialized  = false;
 
         void init() {
             REQUIRE_FALSE(is_initialized);
@@ -369,11 +379,11 @@ namespace fake {
         }
 
         // Test side helpers
-        static bool is_active(timer_handle_t handle) {
+        bool is_active(timer_handle_t handle) {
             return entries[handle].active;
         }
 
-        static bool fire(timer_handle_t handle) {
+        bool fire(timer_handle_t handle) {
             if (entries[handle].active) {
                 callback_t callback    = entries[handle].callback;
                 void*      ctx         = entries[handle].ctx;
@@ -385,7 +395,7 @@ namespace fake {
             return false;
         }
 
-        static bool fire_first() {
+        bool fire_first() {
             for (const auto& entry : entries) {
                 if (entry.active) {
                     return fire(entry.handle);
@@ -394,29 +404,31 @@ namespace fake {
             return false;
         }
 
-        static void fire_all() {
+        void fire_all() {
             for (uint32_t i = 0; i < MAX_TIMERS; i++) {
                 if (entries[i].active) {
                     (void)fire(entries[i].handle);
                 }
             }
         }
-
-        static void reset() {
-            entries         = {};
-            count           = 0;
-            last_timeout_ms = 0;
-            is_initialized  = false;
-        }
     };
 
     // filesystem: two files in RAM. Contents survive deinit() so a "reboot" can be tested.
     struct filesystem_t {
+        filesystem_t()  = default;
+        ~filesystem_t() = default;
+
+        filesystem_t(const filesystem_t&)            = delete;
+        filesystem_t& operator=(const filesystem_t&) = delete;
+
+        filesystem_t(filesystem_t&&)            = default;
+        filesystem_t& operator=(filesystem_t&&) = default;
+
         static constexpr std::size_t FILE_SIZE = 16uz * 1024;
 
-        static inline std::array<std::array<uint8_t, FILE_SIZE>, 2> files{};
+        std::array<std::array<uint8_t, FILE_SIZE>, 2> files{};
 
-        static inline uint32_t write_count = 0;
+        uint32_t write_count = 0;
 
         void init() {
         }
@@ -438,24 +450,28 @@ namespace fake {
         }
 
         // Test side helpers
-        static std::span<const uint8_t, FILE_SIZE> contents(bhop::types::file_t file) {
+        std::span<const uint8_t, FILE_SIZE> contents(bhop::types::file_t file) {
             return files[std::to_underlying(file)];
-        }
-
-        static void reset() {
-            files.fill({});
-            write_count = 0;
         }
     };
 
     // mutex: counts takes and gives. depth/max_depth catch a library that takes it twice in a row.
     struct mutex_t {
-        static inline uint32_t init_count   = 0;
-        static inline uint32_t deinit_count = 0;
-        static inline uint32_t take_count   = 0;
-        static inline uint32_t give_count   = 0;
-        static inline uint32_t depth        = 0;
-        static inline uint32_t max_depth    = 0;
+        mutex_t()  = default;
+        ~mutex_t() = default;
+
+        mutex_t(const mutex_t&)            = delete;
+        mutex_t& operator=(const mutex_t&) = delete;
+
+        mutex_t(mutex_t&&)            = default;
+        mutex_t& operator=(mutex_t&&) = default;
+
+        uint32_t init_count   = 0;
+        uint32_t deinit_count = 0;
+        uint32_t take_count   = 0;
+        uint32_t give_count   = 0;
+        uint32_t depth        = 0;
+        uint32_t max_depth    = 0;
 
         void init() {
             init_count++;
@@ -479,31 +495,10 @@ namespace fake {
             REQUIRE(depth == 0);
         }
 
-        static bool is_locked() {
+        [[nodiscard]] bool is_locked() const {
             return depth > 0;
         }
-
-        static void reset() {
-            init_count   = 0;
-            deinit_count = 0;
-            take_count   = 0;
-            give_count   = 0;
-            depth        = 0;
-            max_depth    = 0;
-        }
     };
-    // NOLINTEND(readability-convert-member-functions-to-static)
-
-    // To be called at the top of every TEST_CASE
-    inline void reset_all() {
-        system_t::reset();
-        rng_t::reset();
-        x25519_t::force_all_zero_secret = false;
-        transport_t::reset();
-        timers_t::reset();
-        filesystem_t::reset();
-        mutex_t::reset();
-    }
 
     // If one of these fails, the fake is wrong, not the library
     static_assert(bhop::platform::transport<transport_t>);

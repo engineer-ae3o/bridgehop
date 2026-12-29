@@ -1,0 +1,43 @@
+name: CI
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Format, Analysis, Build, Test
+    runs-on: ubuntu-latest
+
+    container:
+      image: elishaakemu/bridgehop-ci:v4
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Build all presets
+        if: ${{ !cancelled() }}
+        run: bash scripts/build.sh
+
+      - name: Tests (debug)
+        if: ${{ !cancelled() }}
+        run: bash scripts/tests-debug.sh
+
+      - name: Tests (release)
+        if: ${{ !cancelled() }}
+        run: bash scripts/tests-release.sh
+
+      - name: Sanitizers
+        if: ${{ !cancelled() }}
+        run: bash scripts/sanitizer.sh
+
+      - name: Check formatting
+        if: ${{ !cancelled() }}
+        run: bash scripts/format-check.sh
+
+      - name: Cppcheck
+        if: ${{ !cancelled() }}
+        run: bash scripts/cppcheck.sh
