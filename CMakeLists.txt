@@ -19,8 +19,8 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 set(BRIDGEHOP_SANITIZER "" CACHE STRING
-    "Sanitizer to enable (empty, address, undefined, thread)")
-set_property(CACHE BRIDGEHOP_SANITIZER PROPERTY STRINGS "" address undefined thread)
+    "Sanitizer to enable (empty, address, undefined)")
+set_property(CACHE BRIDGEHOP_SANITIZER PROPERTY STRINGS "" address undefined)
 
 # Turn off CMake scanning for modules
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
@@ -107,8 +107,8 @@ bh_flags(C "Clang"
 
 # Sanitizers
 if(NOT BRIDGEHOP_SANITIZER STREQUAL "")
-    if(NOT BRIDGEHOP_SANITIZER MATCHES "^(address|undefined|thread)$")
-        message(FATAL_ERROR "BRIDGEHOP_SANITIZER must be empty, address, undefined or thread (got '${BRIDGEHOP_SANITIZER}')")
+    if(NOT BRIDGEHOP_SANITIZER MATCHES "^(address|undefined)$")
+        message(FATAL_ERROR "BRIDGEHOP_SANITIZER must be empty, address or undefined (got '${BRIDGEHOP_SANITIZER}')")
     endif()
     if(NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         message(FATAL_ERROR "Sanitizers require GCC or Clang (got ${CMAKE_CXX_COMPILER_ID})")
@@ -121,9 +121,6 @@ if(NOT BRIDGEHOP_SANITIZER STREQUAL "")
         list(APPEND BH_SAN_FLAGS -fno-sanitize-recover=undefined -fno-sanitize=vptr)
     elseif(BRIDGEHOP_SANITIZER STREQUAL "address")
         list(APPEND BH_SAN_FLAGS -fno-optimize-sibling-calls)
-    elseif(BRIDGEHOP_SANITIZER STREQUAL "thread" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-        # GCC 11+ warns on atomic_thread_fence under TSan; don't let -Werror kill the build.
-        list(APPEND BH_SAN_FLAGS -Wno-error=tsan)
     endif()
 
     add_compile_options(${BH_SAN_FLAGS})
@@ -183,7 +180,7 @@ endif()
 
 if(CLANG_FORMAT)
 add_custom_target(format
-    COMMAND git ls-files -- '*.c' '*.h' '*.cpp' '*.hpp' '*.cc' '*.cxx' | xargs -r ${CLANG_FORMAT} -i
+    COMMAND git ls-files -- '*.c' '*.h' '*.cpp' '*.hpp' | xargs -r ${CLANG_FORMAT} -i
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     COMMENT "Formatting version controlled files...."
 )

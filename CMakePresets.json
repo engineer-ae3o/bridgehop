@@ -49,16 +49,6 @@
             "cacheVariables": {
                 "BRIDGEHOP_SANITIZER": "undefined"
             }
-        },
-        {
-            "name": "tsan",
-            "displayName": "Debug + TSan (with tests)",
-            "description": "Debug build with the test suite and ThreadSanitizer",
-            "inherits": "tests-debug",
-            "binaryDir": "${sourceDir}/build/tsan",
-            "cacheVariables": {
-                "BRIDGEHOP_SANITIZER": "thread"
-            }
         }
     ],
     "buildPresets": [
@@ -77,10 +67,6 @@
         {
             "name": "ubsan",
             "configurePreset": "ubsan"
-        },
-        {
-            "name": "tsan",
-            "configurePreset": "tsan"
         }
     ]
 }

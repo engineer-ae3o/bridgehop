@@ -38,7 +38,7 @@ namespace {
     constexpr uint8_t STARTING_HOP_COUNT = 0x05;
 
     constexpr config_t make_config(event_log_t& events, bool is_first_boot = true) {
-        return config_t{
+        return {
             .is_first_boot = is_first_boot,
             .event_sink    = event_log_t::sink,
             .arg           = &events,
@@ -106,14 +106,19 @@ TEST_CASE("first boot creates an identity and saves it (spec 4)") {
 }
 
 TEST_CASE("init refuses a config without an event sink") {
+    fake::reset_all();
     event_log_t events;
-    node_t      node(make_config(events));
+
+    config_t config   = make_config(events);
+    config.event_sink = nullptr;
+    node_t node(std::move(config));
 
     CHECK(node.init() == err_t::ERR_INVALID_ARG);
     CHECK_FALSE(node.get_our_node_id().has_value());
 }
 
 TEST_CASE("init and deinit") {
+    fake::reset_all();
     event_log_t events;
     node_t      node(make_config(events));
 
@@ -137,6 +142,7 @@ TEST_CASE("init and deinit") {
 }
 
 TEST_CASE("the identity survives a reboot") {
+    fake::reset_all();
     event_log_t            events;
     bhop::types::node_id_t first_id{};
     {
