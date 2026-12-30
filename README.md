@@ -60,7 +60,7 @@ Running the test executable prints the two node sizes for the current build.
 | `CMakeLists.txt`, `CMakePresets.json` | Build setup, warnings, sanitizers, format and analysis targets. |
 | `host_gcc.cmake` | Toolchain file for building with the host GCC. |
 | `scripts/` | Short scripts that run the presets (section 8). |
-| `.forgejo/workflows/ci.yml` | The CI pipeline (section 9). |
+| `.gitlab-ci.yml`, `.forgejo/workflows/ci.yml`, `.github/workflows/ci.yml` | CI pipeline. |
 | `.devcontainer/Dockerfile` | The development Docker image. |
 | `.vscode/` | Editor build task, launch settings and settings. |
 | `.clang-format`, `cppcheck_suppressions.txt` | Formatting and static analysis settings. |
@@ -96,10 +96,9 @@ The test suite is built into the executable only when `BUILD_TESTS` is on. Every
 | Preset | What it builds |
 |---|---|
 | `tests-debug` | Debug build |
-| `tests-release` | Release build (-O3 and link time optimization) |
-| `asan` | Debug build with AddressSanitizer |
+| `tests-release` | Release build |
 | `ubsan` | Debug build with UndefinedBehaviorSanitizer |
-| `tsan` | Debug build with ThreadSanitizer (not strictly necessary, but added for completeness) |
+| `asan` | Debug build with AddressSanitizer |
 
 Each preset builds `build/<preset>/bridgehop.elf`. Running it runs the tests. It accepts the normal doctest options, for example `--test-case="*relay*"` to run only some tests.
 
