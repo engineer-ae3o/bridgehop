@@ -1,5 +1,5 @@
 #!/bin/bash
 set -euo pipefail
 
-FILES=$(git ls-files '*.c' '*.cpp' '*.h' '*.hpp')
-[ -z "$FILES" ] || echo "$FILES" | xargs clang-format --style=file --dry-run --Werror
+echo "Checking the formatting status of version controlled files..."
+git ls-files -- '*.c' '*.h' '*.cpp' '*.hpp' | xargs -0 -r clang-format --style=file --dry-run --Werror

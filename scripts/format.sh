@@ -1,5 +1,5 @@
 #!/bin/bash
 set -euo pipefail
 
-cmake --preset tests-debug
-cmake --build --preset tests-debug --target format
+echo "Formatting version controlled files..."
+git ls-files -- '*.c' '*.h' '*.cpp' '*.hpp' | xargs -0 -r clang-format -i

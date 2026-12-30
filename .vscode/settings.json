@@ -49,7 +49,7 @@
         "--completion-style=detailed",
         "--background-index",
         "--query-driver=g*",
-        "--compile-commands-dir=${workspaceFolder}/build/tests-debug/",
+        "--compile-commands-dir=${workspaceFolder}/build/clang/tests-debug/",
     ],
     "[c]": {
         "editor.defaultFormatter": "xaver.clang-format",
@@ -63,4 +63,6 @@
     "lldb.showDisassembly": "auto",
     "lldb.dereferencePointers": true,
     "lldb.consoleMode": "commands",
+    "cmake.configureOnEdit": false,
+    "cmake.configureOnOpen": false,
 }

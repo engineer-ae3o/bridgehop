@@ -6,7 +6,7 @@ CompileFlags:
     - "-xc"
     - "-std=gnu23"
   Compiler: gcc
-  CompilationDatabase: build/tests-debug/
+  CompilationDatabase: build/clang/tests-debug/
 
 ---
 If:
@@ -16,7 +16,7 @@ CompileFlags:
     - "-xc++"
     - "-std=gnu++23"
   Compiler: g++
-  CompilationDatabase: build/tests-debug/
+  CompilationDatabase: build/clang/tests-debug/
 
 Index:
   Background: Build

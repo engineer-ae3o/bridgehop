@@ -5,7 +5,7 @@
             "type": "lldb",
             "request": "launch",
             "name": "Debug",
-            "program": "${workspaceFolder}/build/tests-debug/bridgehop.elf",
+            "program": "${workspaceFolder}/build/clang/tests-debug/bridgehop.elf",
             "args": [],
             "cwd": "${workspaceFolder}/",
             "preLaunchTask": "build",
