@@ -7,5 +7,5 @@ cmake --preset gcc-tests-release
 cmake --build --preset gcc-tests-debug
 cmake --build --preset gcc-tests-release
 
-./build/gcc-tests-debug/bridgehop.elf
-./build/gcc-tests-release/bridgehop.elf
+./build/gcc/tests-debug/bridgehop.elf
+./build/gcc/tests-release/bridgehop.elf

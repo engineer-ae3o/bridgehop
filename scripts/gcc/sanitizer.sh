@@ -3,4 +3,4 @@ set -euo pipefail
 
 cmake --preset gcc-san
 cmake --build --preset gcc-san
-./build/gcc-san/bridgehop.elf
+./build/gcc/sanitizer/bridgehop.elf
