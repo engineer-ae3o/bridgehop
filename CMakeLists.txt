@@ -1,9 +1,5 @@
 cmake_minimum_required(VERSION 4.0)
 
-if(NOT CMAKE_TOOLCHAIN_FILE AND NOT DEFINED ENV{CMAKE_TOOLCHAIN_FILE})
-    set(CMAKE_TOOLCHAIN_FILE ${CMAKE_SOURCE_DIR}/host_gcc.cmake)
-endif()
-
 project(BridgeHop)
 enable_language(CXX)
 
@@ -18,10 +14,6 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
 endif()
 
-set(BRIDGEHOP_SANITIZER "" CACHE STRING
-    "Sanitizer to enable (empty, address, undefined)")
-set_property(CACHE BRIDGEHOP_SANITIZER PROPERTY STRINGS "" address undefined)
-
 # Turn off CMake scanning for modules
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
@@ -31,12 +23,6 @@ set(CMAKE_C_FLAGS_RELEASE "-O3 -DNDEBUG")
 
 set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
 set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE}")
-
-# Enable link time optimization
-if(CMAKE_BUILD_TYPE STREQUAL "Release")
-    add_compile_options(-flto=auto)
-    add_link_options(-flto=auto)
-endif()
 
 # Warnings
 function(bh_flags langs ids)
@@ -105,27 +91,32 @@ bh_flags(C "Clang"
     -Wmissing-prototypes
 )
 
+# Enable link time optimization
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_BUILD_TYPE STREQUAL "Release")
+    add_compile_options(-flto=auto)
+    add_link_options(-flto=auto)
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_BUILD_TYPE STREQUAL "Release")
+    add_compile_options(-flto=thin)
+    add_link_options(-flto=thin)
+endif()
+
 # Sanitizers
-if(NOT BRIDGEHOP_SANITIZER STREQUAL "")
-    if(NOT BRIDGEHOP_SANITIZER MATCHES "^(address|undefined)$")
-        message(FATAL_ERROR "BRIDGEHOP_SANITIZER must be empty, address or undefined (got '${BRIDGEHOP_SANITIZER}')")
-    endif()
-    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-        message(FATAL_ERROR "Sanitizers require GCC or Clang (got ${CMAKE_CXX_COMPILER_ID})")
-    endif()
+if(BUILD_WITH_SANITIZERS STREQUAL "ON")
+    set(checks address,leak,undefined,float-divide-by-zero,float-cast-overflow)
 
-    set(BH_SAN_FLAGS -fsanitize=${BRIDGEHOP_SANITIZER} -fno-omit-frame-pointer)
-
-    if(BRIDGEHOP_SANITIZER STREQUAL "undefined")
-        # Fail the process on the first report; vptr needs RTTI, which is off.
-        list(APPEND BH_SAN_FLAGS -fno-sanitize-recover=undefined -fno-sanitize=vptr)
-    elseif(BRIDGEHOP_SANITIZER STREQUAL "address")
-        list(APPEND BH_SAN_FLAGS -fno-optimize-sibling-calls)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        string(APPEND checks ,pointer-compare,pointer-subtract,bounds-strict)
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        string(APPEND checks ,local-bounds,nullability,implicit-conversion,integer)
+    else()
+        message(FATAL_ERROR "Sanitizer builds require GCC or Clang")
     endif()
 
-    add_compile_options(${BH_SAN_FLAGS})
-    add_link_options(-fsanitize=${BRIDGEHOP_SANITIZER})
-    message(STATUS "Sanitizer enabled: ${BRIDGEHOP_SANITIZER}")
+    set(BRIDGEHOP_SANITIZER -fno-omit-frame-pointer -fsanitize=${checks} -fno-sanitize-recover=all)
+
+    add_compile_options(${BRIDGEHOP_SANITIZER})
+    add_link_options(${BRIDGEHOP_SANITIZER})
+    message(STATUS "Sanitizers enabled: ${checks}")
 endif()
 
 # Build project executable
@@ -149,9 +140,8 @@ target_compile_definitions(${BUILD_ELF_NAME} PUBLIC BUILD_TESTS)
 target_link_libraries(${BUILD_ELF_NAME} PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,tests>")
 endif()
 
-# Targets for static analysis and formatting
+# Targets for static analysis via cppcheck
 find_program(CPPCHECK cppcheck)
-find_program(CLANG_FORMAT clang-format)
 
 if (CPPCHECK)
 add_custom_target(cppcheck
@@ -173,17 +163,56 @@ add_custom_target(cppcheck
         --output-file=${CMAKE_BINARY_DIR}/cppcheck_report.txt
         --checkers-report=${CMAKE_BINARY_DIR}/cppcheck_checks.txt
     COMMENT "Running static analysis..."
+    USES_TERMINAL
 )
 else()
 message(WARNING "Cppcheck not found. Static analysis will not be available for this target.")
 endif()
 
-if(CLANG_FORMAT)
-add_custom_target(format
-    COMMAND git ls-files -- '*.c' '*.h' '*.cpp' '*.hpp' | xargs -r ${CLANG_FORMAT} -i
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-    COMMENT "Formatting version controlled files...."
-)
+# clang-tidy and scan-build targets
+find_program(CLANG NAMES clang)
+find_program(CLANGXX NAMES clang++)
+find_program(SCAN_BUILD NAMES scan-build)
+find_program(RUN_CLANG_TIDY NAMES run-clang-tidy)
+
+if(CLANG AND CLANGXX AND SCAN_BUILD)
+    set(scan_dir ${CMAKE_BINARY_DIR}/clang/scan-build)
+    set(scan_report ${CMAKE_BINARY_DIR}/clang/scan-report)
+
+    # Empty toolchain: keeps the CC/CXX wrappers that scan-build exports
+    set(scan_toolchain ${CMAKE_BINARY_DIR}/clang/scan_toolchain.cmake)
+    file(WRITE ${scan_toolchain} "")
+    set(scan ${SCAN_BUILD} --use-cc=${CLANG} --use-c++=${CLANGXX})
+
+    # ccache hits would skip the analyzer, hence CCACHE_DISABLE
+    add_custom_target(scan-build
+        COMMAND mkdir -p ${scan_dir}
+        COMMAND mkdir -p ${scan_report}
+        COMMAND ${scan} ${CMAKE_COMMAND} --fresh -G ${CMAKE_GENERATOR} -S ${CMAKE_SOURCE_DIR} -B ${scan_dir}
+            -DCMAKE_TOOLCHAIN_FILE=${scan_toolchain} -DBUILD_TESTS=ON
+        COMMAND ${CMAKE_COMMAND} -E env CCACHE_DISABLE=1
+            ${scan} --exclude ${CMAKE_SOURCE_DIR}/tests/doctest --status-bugs -o ${scan_report}
+            ${CMAKE_COMMAND} --build ${scan_dir} --parallel
+        COMMENT "Running scan-build..."
+        USES_TERMINAL
+        VERBATIM
+    )
 else()
-message(WARNING "clang-format not found. Formatting will not be available for this target.")
+    message(WARNING "clang or scan-build not found: no 'scan-build' target.")
+endif()
+
+if(CLANG AND CLANGXX AND RUN_CLANG_TIDY)
+    set(tidy_dir ${CMAKE_BINARY_DIR}/clang/clang-tidy)
+
+    add_custom_target(clang-tidy
+        COMMAND mkdir -p ${tidy_dir}
+        COMMAND ${RUN_CLANG_TIDY} -p ${tidy_dir} -quiet -warnings-as-errors=*
+            "${CMAKE_SOURCE_DIR}/(main\\.cpp|bridgehop/|tests/src/)"
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        COMMENT "Running clang-tidy..."
+        USES_TERMINAL
+        VERBATIM
+    )
+else()
+    message(WARNING "clang or run-clang-tidy not found: no 'tidy' target.")
 endif()

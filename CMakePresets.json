@@ -7,66 +7,142 @@
     },
     "configurePresets": [
         {
-            "name": "tests-debug",
-            "displayName": "Debug (with tests)",
-            "description": "Debug build with the test suite compiled in",
-            "generator": "Ninja",
-            "binaryDir": "${sourceDir}/build/tests-debug",
+            "name": "gcc",
+            "hidden": true,
             "toolchainFile": "${sourceDir}/host_gcc.cmake",
+            "environment": {
+                "BH_COMPILER": "gcc"
+            }
+        },
+        {
+            "name": "clang",
+            "hidden": true,
+            "toolchainFile": "${sourceDir}/host_clang.cmake",
+            "environment": {
+                "BH_COMPILER": "clang"
+            }
+        },
+        {
+            "name": "base",
+            "hidden": true,
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/$env{BH_COMPILER}/$env{BH_VARIANT}",
+            "cacheVariables": {
+                "BUILD_TESTS": "ON"
+            }
+        },
+        {
+            "name": "sanitizer",
+            "hidden": true,
+            "environment": {
+                "BH_VARIANT": "sanitizer"
+            },
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug",
-                "BUILD_TESTS": "ON"
+                "BUILD_WITH_SANITIZERS": "ON"
+            }
+        },
+        {
+            "name": "tests-debug",
+            "hidden": true,
+            "environment": {
+                "BH_VARIANT": "tests-debug"
+            },
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "BUILD_WITH_SANITIZERS": "OFF"
             }
         },
         {
             "name": "tests-release",
-            "displayName": "Release (with tests)",
-            "description": "Release build with the test suite compiled in",
-            "generator": "Ninja",
-            "binaryDir": "${sourceDir}/build/tests-release",
-            "toolchainFile": "${sourceDir}/host_gcc.cmake",
+            "hidden": true,
+            "environment": {
+                "BH_VARIANT": "tests-release"
+            },
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
-                "BUILD_TESTS": "ON"
+                "BUILD_WITH_SANITIZERS": "OFF"
             }
         },
         {
-            "name": "asan",
-            "displayName": "Debug + ASan (with tests)",
-            "description": "Debug build with the test suite and AddressSanitizer",
-            "inherits": "tests-debug",
-            "binaryDir": "${sourceDir}/build/asan",
-            "cacheVariables": {
-                "BRIDGEHOP_SANITIZER": "address"
-            }
+            "name": "gcc-san",
+            "displayName": "GCC: Debug + Sanitizers (with tests)",
+            "inherits": [
+                "gcc",
+                "base",
+                "sanitizer"
+            ]
         },
         {
-            "name": "ubsan",
-            "displayName": "Debug + UBSan (with tests)",
-            "description": "Debug build with the test suite and UndefinedBehaviorSanitizer",
-            "inherits": "tests-debug",
-            "binaryDir": "${sourceDir}/build/ubsan",
-            "cacheVariables": {
-                "BRIDGEHOP_SANITIZER": "undefined"
-            }
+            "name": "gcc-tests-debug",
+            "displayName": "GCC: Debug (with tests)",
+            "inherits": [
+                "gcc",
+                "base",
+                "tests-debug"
+            ]
+        },
+        {
+            "name": "gcc-tests-release",
+            "displayName": "GCC: Release (with tests)",
+            "inherits": [
+                "gcc",
+                "base",
+                "tests-release"
+            ]
+        },
+        {
+            "name": "clang-san",
+            "displayName": "Clang: Debug + Sanitizers (with tests)",
+            "inherits": [
+                "clang",
+                "base",
+                "sanitizer"
+            ]
+        },
+        {
+            "name": "clang-tests-debug",
+            "displayName": "Clang: Debug (with tests)",
+            "inherits": [
+                "clang",
+                "base",
+                "tests-debug"
+            ]
+        },
+        {
+            "name": "clang-tests-release",
+            "displayName": "Clang: Release (with tests)",
+            "inherits": [
+                "clang",
+                "base",
+                "tests-release"
+            ]
         }
     ],
     "buildPresets": [
         {
-            "name": "tests-debug",
-            "configurePreset": "tests-debug"
+            "name": "gcc-san",
+            "configurePreset": "gcc-san"
         },
         {
-            "name": "tests-release",
-            "configurePreset": "tests-release"
+            "name": "gcc-tests-debug",
+            "configurePreset": "gcc-tests-debug"
         },
         {
-            "name": "asan",
-            "configurePreset": "asan"
+            "name": "gcc-tests-release",
+            "configurePreset": "gcc-tests-release"
         },
         {
-            "name": "ubsan",
-            "configurePreset": "ubsan"
+            "name": "clang-san",
+            "configurePreset": "clang-san"
+        },
+        {
+            "name": "clang-tests-debug",
+            "configurePreset": "clang-tests-debug"
+        },
+        {
+            "name": "clang-tests-release",
+            "configurePreset": "clang-tests-release"
         }
     ]
 }
