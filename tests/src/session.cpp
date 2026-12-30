@@ -7,7 +7,6 @@
 //
 // The "other node" is peer_t from tests/src/helpers.hpp. It builds and opens packets by hand from the spec.
 //
-// NOTE: several behaviours below (data, ack and close handling, all timeouts) are still TODO in session.hpp.
 // These tests follow the spec for what the finished code has to do.
 
 #include "platform.hpp"

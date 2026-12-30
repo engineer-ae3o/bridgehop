@@ -2,7 +2,7 @@
 
 This document describes the BridgeHop test suite: what is tested, how the tests are built, what fake and simulated parts they use, and how to add a test. For how to build and run the whole project, see the README in the project root.
 
-There are 219 test cases in 18 files. 166 are enabled and pass. The other 53 are written but switched off, because they test the part of the library that is not finished yet (section 7).
+There are 219 test cases in 18 files.
 
 ## 1. Layout
 
@@ -126,9 +126,9 @@ The limits are 8 nodes, 256 timers, 256 packets in flight and 512 traced packets
 
 Two checks run at the end of the integration tests: every lock was released and no node ever took its mutex twice, and no node needed more timers at once than `MAX_TIMERS_PER_ACTIVE_NODES` or `MAX_TIMERS_PER_PASSIVE_NODES` promises the platform will provide.
 
-## 7. Tests that are switched off
+## 7. Tests for the behaviour of an active node
 
-`session.cpp` and `integration.cpp` are commented out in `CMakeLists.txt`, because the session layer they test is not finished (see the library README, section 14). They are written first and describe what the finished code has to do, with spec section numbers in the test names.
+`session.cpp` and `integration.cpp` test the sessions layer and the full lifetime of a node (or several nodes) and their behaviour at runtime, as they receive and process packets.
 
 **`session.cpp`** tests the session layer alone, with one node and `peer_t` as the other side. It covers:
 

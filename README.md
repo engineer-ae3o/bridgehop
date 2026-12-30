@@ -108,7 +108,7 @@ Each preset builds `build/<preset>/bridgehop.elf`. Running it runs the tests. It
 |---|---|
 | `scripts/tests-debug.sh` | Build and run the debug tests |
 | `scripts/tests-release.sh` | Build and run the release tests |
-| `scripts/sanitizer.sh` | Build and run the three sanitizer builds |
+| `scripts/sanitizer.sh` | Build and run the two sanitizer builds |
 | `scripts/build.sh` | Build every preset, run nothing |
 | `scripts/run.sh` | Build and run every preset |
 | `scripts/format.sh` | Format the source files with clang-format |
