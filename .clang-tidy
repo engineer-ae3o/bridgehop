@@ -11,6 +11,7 @@ Checks: >
   -cppcoreguidelines-avoid-const-or-ref-data-members,
   -bugprone-easily-swappable-parameters,
   -readability-identifier-length,
+  -cppcoreguidelines-pro-type-reinterpret-cast,
   -readability-named-parameter,
   -readability-redundant-parentheses,
   -cppcoreguidelines-macro-usage,
@@ -22,8 +23,10 @@ Checks: >
   -readability-magic-numbers,
   -cppcoreguidelines-pro-bounds-constant-array-index,
   -cppcoreguidelines-avoid-magic-numbers,
-  -cppcoreguidelines-pro-type-reinterpret-cast
+  -portability-avoid-pragma-once,
+  -bugprone-signed-bitwise
 HeaderFilterRegex: '.*/(bridgehop|tests)/.*'
+ExcludeHeaderFilterRegex: '.*/doctest/.*'
 CheckOptions:
   readability-function-cognitive-complexity.Threshold: "300"
   cppcoreguidelines-special-member-functions.AllowSoleDefaultDtor: "true"
