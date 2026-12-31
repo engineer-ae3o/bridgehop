@@ -9,7 +9,7 @@ jobs:
     runs-on: codeberg-small
 
     container:
-      image: elishaakemu/bridgehop-ci:v5
+      image: elishaakemu/bridgehop:v5
 
     steps:
       - uses: actions/checkout@v4
