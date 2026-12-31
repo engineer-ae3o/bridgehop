@@ -7,6 +7,7 @@
 #endif
 
 #include <print>
+#include <unistd.h>
 
 
 // Vey minimal implementation (non-functional) of the platform concepts
@@ -211,27 +212,39 @@ using passive_node_t =
 
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
-    constexpr std::string_view yellow = "\x1b[33m";
-    constexpr std::string_view reset  = "\x1b[0m";
+    const bool in_terminal = isatty(STDOUT_FILENO) == 1;
 
-    // Get the raw sizes of each node wuth the different tick types
-    // 32 bit tick
+    const std::string_view bright_blue = in_terminal ? "\x1b[94m" : "";
+    const std::string_view yellow      = in_terminal ? "\x1b[33m" : "";
+    const std::string_view reset       = in_terminal ? "\x1b[0m" : "";
+
     std::println("{}==============================================================================={}", yellow, reset);
-    std::println("Nodes with 32 bit tick type");
-    std::println("Active node size: {} bytes (~{}KiB)",
+    std::println("Running BridgeHop");
+
+    // Get the raw sizes of each node with the different tick types
+    // 32 bit nodes
+    std::println("{}==============================================================================={}", yellow, reset);
+    std::println("{}[32 bit active node]{} {} bytes (~{}KiB)",
+                 bright_blue,
+                 reset,
                  sizeof(active_node_t<uint32_t>),
                  bhop::utils::ceil_div(sizeof(active_node_t<uint32_t>), 1024u));
-    std::println("Passive node size: {} bytes (~{}KiB)",
+    std::println("{}[32 bit passive node]{} {} bytes (~{}KiB)",
+                 bright_blue,
+                 reset,
                  sizeof(passive_node_t<uint32_t>),
                  bhop::utils::ceil_div(sizeof(passive_node_t<uint32_t>), 1024u));
 
-    // 64 bit tick
+    // 64 bit nodes
     std::println("{}==============================================================================={}", yellow, reset);
-    std::println("Nodes with 64 bit tick type");
-    std::println("Active node size: {} bytes (~{}KiB)",
+    std::println("{}[64 bit active node]{} {} bytes (~{}KiB)",
+                 bright_blue,
+                 reset,
                  sizeof(active_node_t<uint64_t>),
                  bhop::utils::ceil_div(sizeof(active_node_t<uint64_t>), 1024u));
-    std::println("Passive node size: {} bytes (~{}KiB)",
+    std::println("{}[64 bit passive node]{} {} bytes (~{}KiB)",
+                 bright_blue,
+                 reset,
                  sizeof(passive_node_t<uint64_t>),
                  bhop::utils::ceil_div(sizeof(passive_node_t<uint64_t>), 1024u));
     std::println("{}==============================================================================={}", yellow, reset);

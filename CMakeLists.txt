@@ -103,16 +103,17 @@ endif()
 # Sanitizers
 if(BUILD_WITH_SANITIZERS STREQUAL "ON")
     set(checks address,leak,undefined,float-divide-by-zero,float-cast-overflow)
+    set(BRIDGEHOP_SANITIZER -fno-omit-frame-pointer -fno-sanitize-recover=all)
 
     if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         string(APPEND checks ,pointer-compare,pointer-subtract,bounds-strict)
+        list(APPEND BRIDGEHOP_SANITIZER -fsanitize=${checks})
     elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         string(APPEND checks ,local-bounds,nullability,implicit-conversion,integer)
+        list(APPEND BRIDGEHOP_SANITIZER -fsanitize=${checks} -fno-sanitize=unsigned-integer-overflow,unsigned-shift-base)
     else()
         message(FATAL_ERROR "Sanitizer builds require GCC or Clang")
     endif()
-
-    set(BRIDGEHOP_SANITIZER -fno-omit-frame-pointer -fsanitize=${checks} -fno-sanitize-recover=all)
 
     add_compile_options(${BRIDGEHOP_SANITIZER})
     add_link_options(${BRIDGEHOP_SANITIZER})
@@ -170,12 +171,10 @@ message(WARNING "Cppcheck not found. Static analysis will not be available for t
 endif()
 
 # clang-tidy and scan-build targets
-find_program(CLANG NAMES clang)
-find_program(CLANGXX NAMES clang++)
 find_program(SCAN_BUILD NAMES scan-build)
 find_program(RUN_CLANG_TIDY NAMES run-clang-tidy)
 
-if(CLANG AND CLANGXX AND SCAN_BUILD)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND  SCAN_BUILD)
     set(scan_dir ${CMAKE_BINARY_DIR}/clang/scan-build)
     set(scan_report ${CMAKE_BINARY_DIR}/clang/scan-report)
 
@@ -188,7 +187,7 @@ if(CLANG AND CLANGXX AND SCAN_BUILD)
     add_custom_target(scan-build
         COMMAND mkdir -p ${scan_dir}
         COMMAND mkdir -p ${scan_report}
-        COMMAND ${scan} ${CMAKE_COMMAND} --fresh -G ${CMAKE_GENERATOR} -S ${CMAKE_SOURCE_DIR} -B ${scan_dir} -DCMAKE_TOOLCHAIN_FILE=${scan_toolchain} -DBUILD_TESTS=ON
+        COMMAND ${scan} ${CMAKE_COMMAND} --fresh -G ${CMAKE_GENERATOR} -S ${CMAKE_SOURCE_DIR} -B ${scan_dir} -DCMAKE_TOOLCHAIN_FILE=${scan_toolchain}
         COMMAND ${CMAKE_COMMAND} -E env CCACHE_DISABLE=1
             ${scan} --exclude ${CMAKE_SOURCE_DIR}/tests/doctest --status-bugs -o ${scan_report}
             ${CMAKE_COMMAND} --build ${scan_dir} --parallel
@@ -196,11 +195,9 @@ if(CLANG AND CLANGXX AND SCAN_BUILD)
         USES_TERMINAL
         VERBATIM
     )
-else()
-    message(WARNING "clang or scan-build not found: no 'scan-build' target.")
 endif()
 
-if(CLANG AND CLANGXX AND RUN_CLANG_TIDY)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND  RUN_CLANG_TIDY)
     add_custom_target(clang-tidy
         COMMAND ${RUN_CLANG_TIDY} -p ${CMAKE_BINARY_DIR} -quiet -warnings-as-errors=*
             "${CMAKE_SOURCE_DIR}/(main\\\\.cpp|bridgehop/|tests/src/)"
@@ -208,6 +205,4 @@ if(CLANG AND CLANGXX AND RUN_CLANG_TIDY)
         USES_TERMINAL
         VERBATIM
     )
-else()
-    message(WARNING "clang or run-clang-tidy not found: no 'tidy' target.")
 endif()

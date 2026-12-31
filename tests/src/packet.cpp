@@ -6,6 +6,7 @@
 
 #include "utils/packet.hpp"
 
+#include <bit>
 #include <array>
 #include <utility>
 
@@ -87,7 +88,7 @@ TEST_CASE("handshake body layout (spec 5.2)") {
     constexpr auto packet = make_indexed_packet<c::HANDSHAKE_FULL_PACKET_SIZE>();
     const auto*    body   = pkt::get_handshake_body(packet);
 
-    CHECK(body->handshake_counter == 0x11100F0E0D0C0B0AULL); // bytes 0x0A..0x11, little endian
+    CHECK(+body->handshake_counter == 0x11100F0E0D0C0B0AULL); // bytes 0x0A..0x11, little endian
     CHECK(body->x25519_pub_key[0] == 0x12);
     CHECK(body->x25519_pub_key[31] == 0x31);
     CHECK(body->ed25519_signature.R[0] == 0x32);
@@ -100,7 +101,7 @@ TEST_CASE("data body layout (spec 5.3)") {
     constexpr auto packet = make_indexed_packet<40>();
     const auto*    body   = pkt::get_message_body(packet);
 
-    CHECK(body->send_counter == 0x0D0C0B0Au); // bytes 0x0A..0x0D
+    CHECK(+body->send_counter == 0x0D0C0B0Au); // bytes 0x0A..0x0D
     CHECK(body->auth_tag[0] == 0x0E);
     CHECK(body->auth_tag[7] == 0x15);
 }
@@ -123,7 +124,7 @@ TEST_CASE("ack body layout (spec 5.4)") {
     constexpr auto packet = make_indexed_packet<c::MESSAGE_ACK_FULL_PACKET_SIZE>();
     const auto*    body   = pkt::get_message_ack_body(packet);
 
-    CHECK(body->send_counter == 0x0D0C0B0Au);
+    CHECK(+body->send_counter == 0x0D0C0B0Au);
     CHECK(body->auth_tag[0] == 0x0E);
     CHECK(body->message_auth_tag[0] == 0x16);
     CHECK(body->message_auth_tag[7] == 0x1D);
@@ -133,7 +134,7 @@ TEST_CASE("close body layout (spec 5.5)") {
     constexpr auto packet = make_indexed_packet<c::CLOSE_FULL_PACKET_SIZE>();
     const auto*    body   = pkt::get_close_body(packet);
 
-    CHECK(body->send_counter == 0x0D0C0B0Au);
+    CHECK(+body->send_counter == 0x0D0C0B0Au);
     CHECK(body->auth_tag[0] == 0x0E);
     CHECK(std::to_underlying(body->reason) == 0x16);
 }

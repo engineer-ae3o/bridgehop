@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+cd "$(dirname "$0")/../.."
 
 cmake --preset clang-tests-debug
 cmake --preset clang-tests-release
