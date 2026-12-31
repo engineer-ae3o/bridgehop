@@ -23,17 +23,30 @@ RUN wget -qO- https://github.com/cppcheck-opensource/cppcheck/archive/refs/tags/
  && cmake --install b
 
 FROM tools AS final
-ARG CLANG_FORMAT_VERSION=23
+ARG LLVM_VERSION=23
 RUN mkdir -p /etc/apt/keyrings \
  && wget -qO /etc/apt/keyrings/apt.llvm.org.asc https://apt.llvm.org/llvm-snapshot.gpg.key \
- && echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] https://apt.llvm.org/trixie/ llvm-toolchain-trixie-${CLANG_FORMAT_VERSION} main" \
+ && echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] https://apt.llvm.org/trixie/ llvm-toolchain-trixie-${LLVM_VERSION} main" \
       > /etc/apt/sources.list.d/llvm.list \
  && apt-get update \
- && apt-get install -y --no-install-recommends clang-format-${CLANG_FORMAT_VERSION} \
- && ln -s /usr/bin/clang-format-${CLANG_FORMAT_VERSION} /usr/local/bin/clang-format \
+ && apt-get install -y --no-install-recommends \
+      clang-${LLVM_VERSION} \
+      clang-format-${LLVM_VERSION} \
+      clang-tidy-${LLVM_VERSION} \
+      clang-tools-${LLVM_VERSION} \
+      clangd-${LLVM_VERSION} \
+      lld-${LLVM_VERSION} \
+      lldb-${LLVM_VERSION} \
+      llvm-${LLVM_VERSION} \
+      llvm-${LLVM_VERSION}-dev \
+      libclang-${LLVM_VERSION}-dev \
+      libclang-rt-${LLVM_VERSION}-dev \
  && rm -rf /var/lib/apt/lists/*
+ENV PATH="/usr/lib/llvm-${LLVM_VERSION}/bin:${PATH}"
 COPY --from=cppcheck /opt/cppcheck /opt/cppcheck
 RUN ln -s /opt/cppcheck/bin/cppcheck /usr/local/bin/cppcheck \
  && printf 'int main(void) { return 0; }\n' > /tmp/smoke.c \
  && cppcheck --error-exitcode=1 /tmp/smoke.c \
- && rm /tmp/smoke.c
+ && clang -fsanitize=address,undefined -fuse-ld=lld /tmp/smoke.c -o /tmp/smoke \
+ && clang-format --version \
+ && rm /tmp/smoke /tmp/smoke.c
