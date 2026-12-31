@@ -211,9 +211,13 @@ using passive_node_t =
 
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
+    constexpr std::string_view yellow = "\x1b[33m";
+    constexpr std::string_view reset  = "\x1b[0m";
+
     // Get the raw sizes of each node wuth the different tick types
     // 32 bit tick
-    std::println("\nNodes with 32 bit tick type");
+    std::println("{}==============================================================================={}", yellow, reset);
+    std::println("Nodes with 32 bit tick type");
     std::println("Active node size: {} bytes (~{}KiB)",
                  sizeof(active_node_t<uint32_t>),
                  bhop::utils::ceil_div(sizeof(active_node_t<uint32_t>), 1024u));
@@ -222,13 +226,15 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
                  bhop::utils::ceil_div(sizeof(passive_node_t<uint32_t>), 1024u));
 
     // 64 bit tick
-    std::println("\nNodes with 64 bit tick type");
+    std::println("{}==============================================================================={}", yellow, reset);
+    std::println("Nodes with 64 bit tick type");
     std::println("Active node size: {} bytes (~{}KiB)",
                  sizeof(active_node_t<uint64_t>),
                  bhop::utils::ceil_div(sizeof(active_node_t<uint64_t>), 1024u));
-    std::println("Passive node size: {} bytes (~{}KiB)\n",
+    std::println("Passive node size: {} bytes (~{}KiB)",
                  sizeof(passive_node_t<uint64_t>),
                  bhop::utils::ceil_div(sizeof(passive_node_t<uint64_t>), 1024u));
+    std::println("{}==============================================================================={}", yellow, reset);
 
 #ifdef BUILD_TESTS
     // Unit and Integration tests

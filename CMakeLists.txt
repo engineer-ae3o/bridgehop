@@ -188,8 +188,7 @@ if(CLANG AND CLANGXX AND SCAN_BUILD)
     add_custom_target(scan-build
         COMMAND mkdir -p ${scan_dir}
         COMMAND mkdir -p ${scan_report}
-        COMMAND ${scan} ${CMAKE_COMMAND} --fresh -G ${CMAKE_GENERATOR} -S ${CMAKE_SOURCE_DIR} -B ${scan_dir}
-            -DCMAKE_TOOLCHAIN_FILE=${scan_toolchain} -DBUILD_TESTS=ON
+        COMMAND ${scan} ${CMAKE_COMMAND} --fresh -G ${CMAKE_GENERATOR} -S ${CMAKE_SOURCE_DIR} -B ${scan_dir} -DCMAKE_TOOLCHAIN_FILE=${scan_toolchain} -DBUILD_TESTS=ON
         COMMAND ${CMAKE_COMMAND} -E env CCACHE_DISABLE=1
             ${scan} --exclude ${CMAKE_SOURCE_DIR}/tests/doctest --status-bugs -o ${scan_report}
             ${CMAKE_COMMAND} --build ${scan_dir} --parallel
@@ -202,13 +201,9 @@ else()
 endif()
 
 if(CLANG AND CLANGXX AND RUN_CLANG_TIDY)
-    set(tidy_dir ${CMAKE_BINARY_DIR}/clang/clang-tidy)
-
     add_custom_target(clang-tidy
-        COMMAND mkdir -p ${tidy_dir}
-        COMMAND ${RUN_CLANG_TIDY} -p ${tidy_dir} -quiet -warnings-as-errors=*
-            "${CMAKE_SOURCE_DIR}/(main\\.cpp|bridgehop/|tests/src/)"
-        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        COMMAND ${RUN_CLANG_TIDY} -p ${CMAKE_BINARY_DIR} -quiet -warnings-as-errors=*
+            "${CMAKE_SOURCE_DIR}/(main\\\\.cpp|bridgehop/|tests/src/)"
         COMMENT "Running clang-tidy..."
         USES_TERMINAL
         VERBATIM
