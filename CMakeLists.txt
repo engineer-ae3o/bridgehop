@@ -141,7 +141,7 @@ target_compile_definitions(${BUILD_ELF_NAME} PUBLIC BUILD_TESTS)
 target_link_libraries(${BUILD_ELF_NAME} PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,tests>")
 endif()
 
-# Targets for static analysis via cppcheck
+# cppcheck static analysis
 find_program(CPPCHECK cppcheck)
 
 if (CPPCHECK)
@@ -170,32 +170,8 @@ else()
 message(WARNING "Cppcheck not found. Static analysis will not be available for this target.")
 endif()
 
-# clang-tidy and scan-build targets
-find_program(SCAN_BUILD NAMES scan-build)
-find_program(RUN_CLANG_TIDY NAMES run-clang-tidy)
-
-if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND SCAN_BUILD)
-    set(scan_dir ${CMAKE_BINARY_DIR}/scan-build)
-    set(scan_report ${CMAKE_BINARY_DIR}/scan-report)
-
-    # Empty toolchain: keeps the CC/CXX wrappers that scan-build exports
-    set(scan_toolchain ${CMAKE_BINARY_DIR}/clang/scan_toolchain.cmake)
-    file(WRITE ${scan_toolchain} "")
-    set(scan ${SCAN_BUILD} --use-cc=${CMAKE_C_COMPILER} --use-c++=${CMAKE_CXX_COMPILER})
-
-    # ccache hits would skip the analyzer, hence CCACHE_DISABLE
-    add_custom_target(scan-build
-        COMMAND mkdir -p ${scan_report}
-        COMMAND ${scan} ${CMAKE_COMMAND} -G ${CMAKE_GENERATOR} -S ${CMAKE_SOURCE_DIR} -B ${scan_dir}
-            -DBUILD_TESTS=oN -DCMAKE_TOOLCHAIN_FILE=${scan_toolchain}
-        COMMAND ${CMAKE_COMMAND} -E env CCACHE_DISABLE=1
-            ${scan} --exclude ${CMAKE_SOURCE_DIR}/tests/doctest --status-bugs -o ${scan_report}
-            ${CMAKE_COMMAND} --build ${scan_dir} --parallel
-        COMMENT "Running scan-build..."
-        USES_TERMINAL
-        VERBATIM
-    )
-endif()
+# clang-tidy static analysis
+find_program(RUN_CLANG_TIDY run-clang-tidy)
 
 if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND RUN_CLANG_TIDY)
     add_custom_target(clang-tidy

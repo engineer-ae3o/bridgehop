@@ -1,6 +1,5 @@
 #!/bin/bash
 set -euo pipefail
-cd "$(dirname "$0")/../.."
 
 cmake --preset gcc-tests-debug
 cmake --preset gcc-tests-release
