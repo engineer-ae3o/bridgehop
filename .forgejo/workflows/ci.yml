@@ -9,33 +9,25 @@ jobs:
     runs-on: codeberg-small
 
     container:
-      image: elishaakemu/bridgehop-ci:v4
+      image: elishaakemu/bridgehop-ci:v5
 
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      - name: Build all presets
-        if: always()
-        run: bash scripts/build.sh
-
-      - name: Tests (debug)
-        if: always()
-        run: bash scripts/tests-debug.sh
-
-      - name: Tests (release)
-        if: always()
-        run: bash scripts/tests-release.sh
-
-      - name: Sanitizers
-        if: always()
-        run: bash scripts/sanitizer.sh
-
       - name: Check formatting
         if: always()
         run: bash scripts/format-check.sh
 
-      - name: Cppcheck
+      - name: Build and run tests and sanitizers built with GCC
         if: always()
-        run: bash scripts/cppcheck.sh
+        run: bash scripts/gcc/run.sh
+
+      - name: Build and run tests and sanitizers built with Clang
+        if: always()
+        run: bash scripts/clang/run.sh
+
+      - name: Static analysis with cppcheck, clang-tidy and scan-build
+        if: always()
+        run: bash scripts/clang/analysis.sh
