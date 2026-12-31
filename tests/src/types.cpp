@@ -40,6 +40,7 @@ TEST_CASE("error codes have names") {
 }
 
 TEST_CASE("an unknown error code gets the unknown name") {
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
     CHECK(std::strcmp(types::error_code_to_string(static_cast<types::error_t>(200)), "ERR_UNKNOWN") == 0);
 }
 

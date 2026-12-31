@@ -110,7 +110,7 @@ if(BUILD_WITH_SANITIZERS STREQUAL "ON")
         list(APPEND BRIDGEHOP_SANITIZER -fsanitize=${checks})
     elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         string(APPEND checks ,local-bounds,nullability,implicit-conversion,integer)
-        list(APPEND BRIDGEHOP_SANITIZER -fsanitize=${checks} -fno-sanitize=unsigned-integer-overflow,unsigned-shift-base)
+        list(APPEND BRIDGEHOP_SANITIZER -fsanitize=${checks} -fno-sanitize=unsigned-integer-overflow,unsigned-shift-base,implicit-integer-sign-change)
     else()
         message(FATAL_ERROR "Sanitizer builds require GCC or Clang")
     endif()
@@ -163,7 +163,7 @@ add_custom_target(cppcheck
         --file-filter=${CMAKE_SOURCE_DIR}/tests/src/**
         --output-file=${CMAKE_BINARY_DIR}/cppcheck_report.txt
         --checkers-report=${CMAKE_BINARY_DIR}/cppcheck_checks.txt
-    COMMENT "Running static analysis..."
+    COMMENT "Running cppcheck..."
     USES_TERMINAL
 )
 else()

@@ -879,7 +879,7 @@ namespace bhop::active {
                             if (ret > 0) {
                                 // Our ID is higher. We have to build and send a response packet to our peer
                                 // and replace our old pending initiator session since we lost the tiebreak
-                                if (!send_handshake_response_packet(peer.node_id, packet, session_id.value(), true)) {
+                                if (!send_handshake_response_packet(peer.node_id, packet, session_id, true)) {
                                     continue;
                                 }
                             } else {
@@ -890,7 +890,7 @@ namespace bhop::active {
                             }
                         } else {
                             // Peer wants to replace a pending session with us
-                            if (!send_handshake_response_packet(peer.node_id, packet, session_id.value())) {
+                            if (!send_handshake_response_packet(peer.node_id, packet, session_id)) {
                                 continue;
                             }
                         }
@@ -898,7 +898,7 @@ namespace bhop::active {
 
                     case state_t::ESTABLISHED:
                         // Peer wants to replace an already established session with us
-                        if (!send_handshake_response_packet(peer.node_id, packet, session_id.value())) {
+                        if (!send_handshake_response_packet(peer.node_id, packet, session_id)) {
                             continue;
                         }
                         break;
