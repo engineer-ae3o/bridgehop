@@ -6,7 +6,7 @@ on: [push, pull_request, workflow_dispatch]
 jobs:
   ci:
     name: Format, Analysis, Build, Test
-    runs-on: codeberg-small
+    runs-on: codeberg-medium
 
     container:
       image: elishaakemu/bridgehop:v5

@@ -437,7 +437,7 @@ namespace sim {
         using timer_handle_t = uint32_t;
         using callback_t     = timer_callback_t;
 
-        timers_t(world_t* world, uint32_t node) : m_world(world), m_node(node) {
+        explicit timers_t(world_t* world, uint32_t node) : m_world(world), m_node(node) {
         }
 
         ~timers_t() = default;
@@ -474,7 +474,7 @@ namespace sim {
 
     class filesystem_t {
     public:
-        filesystem_t(fs_storage_t* storage) : m_storage(storage) {
+        explicit filesystem_t(fs_storage_t* storage) : m_storage(storage) {
         }
 
         ~filesystem_t() = default;
@@ -518,7 +518,7 @@ namespace sim {
 
     class mutex_t {
     public:
-        mutex_t(mutex_state_t* state) : m_state(state) {
+        explicit mutex_t(mutex_state_t* state) : m_state(state) {
         }
 
         ~mutex_t() = default;

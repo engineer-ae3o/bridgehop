@@ -76,7 +76,7 @@ namespace {
             salt.fill(0x5A);
         }
 
-        [[nodiscard]] bhop::types::node_id_t our_id() const {
+        [[nodiscard]] const bhop::types::node_id_t& our_id() const {
             return identity.node_id;
         }
 
@@ -153,9 +153,9 @@ TEST_CASE("open sends a signed handshake initiation and leaves the session pendi
     REQUIRE(fixture.sessions.open(peer.node_id()) == err_t::ERR_OK);
     REQUIRE(fixture.sent() == 1u);
     const raw_packet_t packet = fixture_t::last_sent();
+    REQUIRE(packet.size == 146u);
 
     SUBCASE("header") {
-        CHECK(packet.size == 146u);
         CHECK(packet.bytes[offset::HOP_COUNT] == bhop::config::STARTING_HOP_COUNT
                                                      << bhop::constants::HOP_COUNT_BIT_POS);
         CHECK(packet.bytes[offset::FRAME_BYTE] == 0x11);

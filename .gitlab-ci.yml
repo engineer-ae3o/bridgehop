@@ -14,7 +14,9 @@ ci:
     - |
       status=0
       bash scripts/format-check.sh || status=1
-      bash scripts/gcc/run.sh || status=1
-      bash scripts/clang/run.sh || status=1
+      bash scripts/gcc/tests.sh || status=1
+      bash scripts/gcc/sanitizer.sh || status=1
+      bash scripts/clang/tests.sh || status=1
+      bash scripts/clang/sanitizer.sh || status=1
       bash scripts/clang/analysis.sh || status=1
       exit $status
