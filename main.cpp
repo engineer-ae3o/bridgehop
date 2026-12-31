@@ -187,12 +187,20 @@ static_assert(bhop::platform::transport<stateful_t>);
 static_assert(bhop::platform::filesystem<stateful_t>);
 static_assert(bhop::platform::timer<stateful_t>);
 static_assert(bhop::platform::mutex<stateful_t>);
+
 static_assert(bhop::platform::system<stateless_t<uint32_t>>);
 static_assert(bhop::platform::aes_128_ccm<stateless_t<uint32_t>>);
 static_assert(bhop::platform::ed25519<stateless_t<uint32_t>>);
 static_assert(bhop::platform::x25519<stateless_t<uint32_t>>);
 static_assert(bhop::platform::rng<stateless_t<uint32_t>>);
 static_assert(bhop::platform::sha256<stateless_t<uint32_t>>);
+
+static_assert(bhop::platform::system<stateless_t<uint64_t>>);
+static_assert(bhop::platform::aes_128_ccm<stateless_t<uint64_t>>);
+static_assert(bhop::platform::ed25519<stateless_t<uint64_t>>);
+static_assert(bhop::platform::x25519<stateless_t<uint64_t>>);
+static_assert(bhop::platform::rng<stateless_t<uint64_t>>);
+static_assert(bhop::platform::sha256<stateless_t<uint64_t>>);
 
 template<bhop::platform::tick_type T>
 using active_node_t = bhop::active::node_t<stateful_t,

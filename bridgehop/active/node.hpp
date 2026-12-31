@@ -46,9 +46,8 @@ namespace bhop::active {
 
         node_t(const node_t&)            = delete;
         node_t& operator=(const node_t&) = delete;
-
-        node_t(node_t&&)            = default;
-        node_t& operator=(node_t&&) = default;
+        node_t(node_t&&)                 = delete;
+        node_t& operator=(node_t&&)      = delete;
 
         // Initialize the library as an active node
         types::error_t init() {
