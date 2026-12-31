@@ -174,20 +174,20 @@ endif()
 find_program(SCAN_BUILD NAMES scan-build)
 find_program(RUN_CLANG_TIDY NAMES run-clang-tidy)
 
-if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND  SCAN_BUILD)
-    set(scan_dir ${CMAKE_BINARY_DIR}/clang/scan-build)
-    set(scan_report ${CMAKE_BINARY_DIR}/clang/scan-report)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND SCAN_BUILD)
+    set(scan_dir ${CMAKE_BINARY_DIR}/scan-build)
+    set(scan_report ${CMAKE_BINARY_DIR}/scan-report)
 
     # Empty toolchain: keeps the CC/CXX wrappers that scan-build exports
     set(scan_toolchain ${CMAKE_BINARY_DIR}/clang/scan_toolchain.cmake)
     file(WRITE ${scan_toolchain} "")
-    set(scan ${SCAN_BUILD} --use-cc=${CLANG} --use-c++=${CLANGXX})
+    set(scan ${SCAN_BUILD} --use-cc=${CMAKE_C_COMPILER} --use-c++=${CMAKE_CXX_COMPILER})
 
     # ccache hits would skip the analyzer, hence CCACHE_DISABLE
     add_custom_target(scan-build
-        COMMAND mkdir -p ${scan_dir}
         COMMAND mkdir -p ${scan_report}
-        COMMAND ${scan} ${CMAKE_COMMAND} --fresh -G ${CMAKE_GENERATOR} -S ${CMAKE_SOURCE_DIR} -B ${scan_dir} -DCMAKE_TOOLCHAIN_FILE=${scan_toolchain}
+        COMMAND ${scan} ${CMAKE_COMMAND} -G ${CMAKE_GENERATOR} -S ${CMAKE_SOURCE_DIR} -B ${scan_dir}
+            -DBUILD_TESTS=oN -DCMAKE_TOOLCHAIN_FILE=${scan_toolchain}
         COMMAND ${CMAKE_COMMAND} -E env CCACHE_DISABLE=1
             ${scan} --exclude ${CMAKE_SOURCE_DIR}/tests/doctest --status-bugs -o ${scan_report}
             ${CMAKE_COMMAND} --build ${scan_dir} --parallel
@@ -197,10 +197,10 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND  SCAN_BUILD)
     )
 endif()
 
-if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND  RUN_CLANG_TIDY)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND RUN_CLANG_TIDY)
     add_custom_target(clang-tidy
         COMMAND ${RUN_CLANG_TIDY} -p ${CMAKE_BINARY_DIR} -quiet -warnings-as-errors=*
-            "${CMAKE_SOURCE_DIR}/(main\\\\.cpp|bridgehop/|tests/src/)"
+            -exclude-header-filter=.*/doctest/.* "${CMAKE_SOURCE_DIR}/(main.cpp|bridgehop/|tests/src/)"
         COMMENT "Running clang-tidy..."
         USES_TERMINAL
         VERBATIM

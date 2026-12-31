@@ -48,7 +48,7 @@
         "--clang-tidy",
         "--completion-style=detailed",
         "--background-index",
-        "--query-driver=g*",
+        "--query-driver=clang*",
         "--compile-commands-dir=${workspaceFolder}/build/clang/tests-debug/",
     ],
     "[c]": {
