@@ -292,10 +292,9 @@ namespace sim {
             check_trace();
             uint32_t seen = 0;
             for (uint32_t i = 0; i < m_trace_count; i++) {
-                if (m_trace[i].from == node && m_trace[i].packet.bytes[helpers::offset::FRAME_BYTE] == frame_byte) {
-                    if (seen++ == nth) {
-                        return m_trace[i].packet;
-                    }
+                if ((m_trace[i].from == node) && (seen++ == nth) &&
+                    (m_trace[i].packet.bytes[helpers::offset::FRAME_BYTE] == frame_byte)) {
+                    return m_trace[i].packet;
                 }
             }
             return std::nullopt;

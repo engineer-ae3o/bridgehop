@@ -50,14 +50,18 @@ namespace helpers {
 
     // Small byte helpers (the platform is little endian, see platform.hpp)
     [[nodiscard]] constexpr uint32_t read_u32(std::span<const uint8_t> bytes, std::size_t offset) {
+        REQUIRE(offset <= bytes.size());
+        REQUIRE(bytes.size() - offset >= sizeof(uint64_t));
         uint32_t value{};
-        std::ranges::copy_n(bytes.data() + offset, sizeof(value), &value);
+        std::ranges::copy_n(bytes.data() + offset, sizeof(value), reinterpret_cast<uint8_t*>(&value));
         return value;
     }
 
     [[nodiscard]] constexpr uint64_t read_u64(std::span<const uint8_t> bytes, std::size_t offset) {
+        REQUIRE(offset <= bytes.size());
+        REQUIRE(bytes.size() - offset >= sizeof(uint64_t));
         uint64_t value{};
-        std::ranges::copy_n(bytes.data() + offset, sizeof(value), &value);
+        std::ranges::copy_n(bytes.data() + offset, sizeof(value), reinterpret_cast<uint8_t*>(&value));
         return value;
     }
 

@@ -4,7 +4,7 @@ project(BridgeHop)
 enable_language(CXX)
 
 find_program(CCACHE ccache)
-if (CCACHE)
+if(CCACHE)
     set(CMAKE_C_COMPILER_LAUNCHER ${CCACHE})
     set(CMAKE_CXX_COMPILER_LAUNCHER ${CCACHE})
 endif()
@@ -136,16 +136,16 @@ target_link_libraries(${BUILD_ELF_NAME} PUBLIC bridgehop)
 
 # Process and link the BridgeHop test suite
 if(BUILD_TESTS)
-add_subdirectory(tests/)
-target_compile_definitions(${BUILD_ELF_NAME} PUBLIC BUILD_TESTS)
-target_link_libraries(${BUILD_ELF_NAME} PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,tests>")
+    add_subdirectory(tests/)
+    target_compile_definitions(${BUILD_ELF_NAME} PUBLIC BUILD_TESTS)
+    target_link_libraries(${BUILD_ELF_NAME} PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,tests>")
 endif()
 
 # cppcheck static analysis
 find_program(CPPCHECK cppcheck)
 
-if (CPPCHECK)
-add_custom_target(cppcheck
+if(CPPCHECK)
+    add_custom_target(cppcheck
     COMMAND mkdir -p ${CMAKE_BINARY_DIR}/.cppcheck
     COMMAND ${CPPCHECK}
         --enable=all
@@ -167,7 +167,7 @@ add_custom_target(cppcheck
     USES_TERMINAL
 )
 else()
-message(WARNING "Cppcheck not found. Static analysis will not be available for this target.")
+    message(WARNING "Cppcheck not found. Static analysis will not be available for this target.")
 endif()
 
 # clang-tidy static analysis
