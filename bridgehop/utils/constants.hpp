@@ -20,10 +20,10 @@ namespace bhop::constants {
 
     // The version of this library as its being implemented
     constexpr inline uint32_t BRIDGEHOP_VERSION_MAJOR = 0;
-    constexpr inline uint32_t BRIDGEHOP_VERSION_MINOR = 7;
+    constexpr inline uint32_t BRIDGEHOP_VERSION_MINOR = 8;
     constexpr inline uint32_t BRIDGEHOP_VERSION_PATCH = 0;
 
-    constexpr inline std::string_view BRIDGEHOP_VERSION_STR = "v0.7.0";
+    constexpr inline std::string_view BRIDGEHOP_VERSION_STR = "v0.8.0";
 
     // Bit positions of the various fields in the hop count field of the packet header
     constexpr inline uint32_t HOP_COUNT_BIT_POS  = 0;
