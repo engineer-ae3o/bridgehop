@@ -22,12 +22,16 @@ jobs:
 
       - name: Build and run tests and sanitizers built with GCC
         if: always()
-        run: bash scripts/gcc/run.sh
+        run: |
+          bash scripts/gcc/tests.sh
+          bash scripts/gcc/sanitizer.sh
 
       - name: Build and run tests and sanitizers built with Clang
         if: always()
-        run: bash scripts/clang/run.sh
+        run: |
+          bash scripts/clang/tests.sh
+          bash scripts/clang/sanitizer.sh
 
-      - name: Static analysis with cppcheck, clang-tidy and scan-build
+      - name: Static analysis with cppcheck and clang-tidy
         if: always()
         run: bash scripts/clang/analysis.sh
