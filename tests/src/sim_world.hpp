@@ -164,9 +164,10 @@ namespace sim {
 
         void transmit(uint32_t from, std::span<const uint8_t> packet) {
             if (m_trace_count < MAX_TRACE) {
-                auto& entry = m_trace[m_trace_count++];
-                entry.from  = from;
-                entry.time  = system_t::now;
+                auto& entry       = m_trace[m_trace_count++];
+                entry.from        = from;
+                entry.time        = system_t::now;
+                entry.packet.size = packet.size();
                 std::ranges::copy_n(packet.data(), static_cast<long>(packet.size()), entry.packet.bytes.data());
             } else {
                 m_trace_overflow = true;
@@ -292,8 +293,8 @@ namespace sim {
             check_trace();
             uint32_t seen = 0;
             for (uint32_t i = 0; i < m_trace_count; i++) {
-                if ((m_trace[i].from == node) && (seen++ == nth) &&
-                    (m_trace[i].packet.bytes[helpers::offset::FRAME_BYTE] == frame_byte)) {
+                if ((m_trace[i].from == node) && (m_trace[i].packet.bytes[helpers::offset::FRAME_BYTE] == frame_byte) &&
+                    (seen++ == nth)) {
                     return m_trace[i].packet;
                 }
             }

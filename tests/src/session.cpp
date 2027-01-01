@@ -48,6 +48,7 @@ namespace {
 
     [[nodiscard]] constexpr raw_packet_t get_packet_from_span(std::span<const uint8_t> data) {
         raw_packet_t raw_packet;
+        raw_packet.size = data.size();
         std::copy_n(data.data(), data.size(), raw_packet.bytes.data());
         return raw_packet;
     }
@@ -185,7 +186,7 @@ TEST_CASE("open sends a signed handshake initiation and leaves the session pendi
         uint64_t counter_in_file = 0;
         std::ranges::copy_n(fake::filesystem_t::contents(bhop::types::file_t::CONFIG).data(),
                             sizeof(counter_in_file),
-                            &counter_in_file);
+                            reinterpret_cast<uint8_t*>(&counter_in_file));
         CHECK(counter_in_file == 2u);
     }
     SUBCASE("the packet is in the dedupe cache, so hearing it back does not relay it again (spec 6)") {
@@ -615,7 +616,8 @@ TEST_CASE("an initiation does not replace a working session until the first pack
         const raw_packet_t packet = fixture_t::last_sent();
         CHECK(peer.open(packet.span(), ours).has_value());
         CHECK_FALSE(old_keys.open(packet.span(), ours).has_value());
-        CHECK(helpers::read_u32(packet.span(), offset::COUNTER) == 1u);
+        // Counter 1 went to the confirmation of the packet that swapped the sessions
+        CHECK(helpers::read_u32(packet.span(), offset::COUNTER) == 2u);
     }
     SUBCASE("if the first packet never comes the old session is left as it was") {
         fixture_t::advance_time(bhop::config::HANDSHAKE_TIMEOUT_MS);
