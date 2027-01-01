@@ -167,12 +167,12 @@ When a part of the session layer is finished, enable the matching file in `CMake
 
 ## 8. Running the tests
 
-From the project root, `scripts/tests-debug.sh` builds and runs them. The executable accepts the normal doctest options. For example:
+From the project root, `./scripts/clang/tests.sh` builds and runs them. The executable accepts the normal doctest options. For example:
 
 ```bash
-./build/tests-debug/bridgehop.elf --list-test-cases
-./build/tests-debug/bridgehop.elf --test-case="*relay*"
-./build/tests-debug/bridgehop.elf --test-case="*rate limit*" --success
+./build/clang/tests-debug/bridgehop.elf --list-test-cases
+./build/clang/tests-debug/bridgehop.elf --test-case="*relay*"
+./build/clang/tests-debug/bridgehop.elf --test-case="*rate limit*" --success
 ```
 
 The runner returns non zero if any test fails. The CI runs the debug build, the release build and the three sanitizer builds. All of them must pass.

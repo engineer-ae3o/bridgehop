@@ -60,10 +60,10 @@ Running the test executable prints the two node sizes for the current build.
 | `CMakeLists.txt`, `CMakePresets.json` | Build setup, warnings, sanitizers, format and analysis targets. |
 | `host_gcc.cmake` | Toolchain file for building with the host GCC. |
 | `scripts/` | Short scripts that run the presets (section 8). |
-| `.gitlab-ci.yml`, `.forgejo/workflows/ci.yml`, `.github/workflows/ci.yml` | CI pipeline. |
+| `.gitlab-ci.yml`, `.forgejo/workflows/ci.yml`, `.github/workflows/ci.yml` | CI pipeline for the different hosting platforms. |
 | `.devcontainer/Dockerfile` | The development Docker image. |
 | `.vscode/` | Editor build task, launch settings and settings. |
-| `.clang-format`, `cppcheck_suppressions.txt` | Formatting and static analysis settings. |
+| `.clang-format`, `.clang-tidy`, `cppcheck_suppressions.txt` | Formatting and static analysis settings. |
 | `LICENSE` | MIT license. |
 
 ## 6. Tests
@@ -85,53 +85,52 @@ The tests are in `tests/src/`, one file per part of the library. The doctest tes
 ### 7.1 What you need
 
 - CMake 4.0 or newer and Ninja
-- A C++23 compiler. GCC 14 or newer is what the project is built with (and is provided by the project's Docker image (`.devcontainer/Dockerfile`)).
+- A C++23 compiler. GCC 14, GCC 16 and Clang 23 is what the project is built with (and is provided by the project's Docker image (`.devcontainer/Dockerfile`)).
 - The OpenSSL library. Only the tests use them (install for your distro using its package manager).
-- clang-format and cppcheck, only for formating and static analysis
+- clang-format, cppcheck and clang-tidy, only for formating and static analysis
 
 ### 7.2 Presets
 
-The test suite is built into the executable only when `BUILD_TESTS` is on. Every preset turns it on. Without it, the executable only prints the node sizes.
+The test suite is built into the executable only when `BUILD_TESTS` is on. Every preset turns it on. Without it, the executable only prints the node sizes. They can be built with either GCC or Clang.
 
 | Preset | What it builds |
 |---|---|
 | `tests-debug` | Debug build |
 | `tests-release` | Release build |
-| `ubsan` | Debug build with UndefinedBehaviorSanitizer |
-| `asan` | Debug build with AddressSanitizer |
+| `sanitizer` | Debug build with sanitizers by GCC or Clang. See the root CMakeLists.txt for full list of sanitizers per compiler |
 
-Each preset builds `build/<preset>/bridgehop.elf`. Running it runs the tests. It accepts the normal doctest options, for example `--test-case="*relay*"` to run only some tests.
+Each preset builds `build/<compiler>/<preset>/bridgehop.elf`. Running it runs the tests. It accepts the normal doctest options, for example `--test-case="*relay*"` to run only some tests.
 
 ### 7.3 Scripts
 
 | Script | What it does |
 |---|---|
-| `scripts/tests-debug.sh` | Build and run the debug tests |
-| `scripts/tests-release.sh` | Build and run the release tests |
-| `scripts/sanitizer.sh` | Build and run the two sanitizer builds |
-| `scripts/build.sh` | Build every preset, run nothing |
-| `scripts/run.sh` | Build and run every preset |
-| `scripts/format.sh` | Format the source files with clang-format |
-| `scripts/cppcheck.sh` | Run cppcheck |
+| `scripts/<compiler>/analysis.sh` | Run cppcheck (and when the compiler is clang, runs clang-tidy as well) |
+| `scripts/<compiler>/build.sh` | Build every preset, run nothing |
+| `scripts/<compiler>/run.sh` | Build and run every preset |
+| `scripts/<compiler>/sanitizer.sh` | Build and run the sanitizer build |
+| `scripts/<compiler>/tests.sh` | Build and run the tests in debug and release builds |
+| `scripts/format.sh` | Format the source files with with the root .clang-format file |
+| `scripts/format-check.sh` | Checks that the files are formatted with the root .clang-format file |
 
 ```bash
-./scripts/run.sh # To be run from the project's root. Builds the library and test suite in all available presets and runs them.
+./scripts/clang/run.sh # To be run from the project's root. Builds the library and test suite in all available presets using clang and runs them.
 ```
 
 ### 7.4 Strict warnings
 
-Warnings are treated as errors. `CMakeLists.txt` turns on a long list of GCC and Clang warnings, so code that warns does not build. Static analysis noise is reduced by the suppression list in `cppcheck_suppressions.txt`.
+Warnings are treated as errors. `CMakeLists.txt` turns on a long list of GCC and Clang warnings, so code that warns does not build. Static analysis noise is reduced by the suppression list in `cppcheck_suppressions.txt` and `.clang-tidy`.
 
 ## 8. Continuous integration
 
-The pipeline in `.forgejo/workflows/ci.yml` runs on every push, every pull request and on demand. It runs in a prebuilt container image and does these steps:
+The pipeline in `.gitlab-ci.yml` (and others) runs on every push, every pull request and on demand. It runs in a prebuilt container image and does these steps:
 
-1. build every preset
-2. run the debug tests
-3. run the release tests
-4. run the sanitizer builds
-5. check formatting with clang-format
-6. run cppcheck
+1. Checks the formatting of all committed C++ files
+2. Builds and runs the tests built with GCC
+3. Builds and runs the sanitizers built with GCC
+4. Builds and runs the tests with built Clang
+5. Builds and runs the sanitizers built with Clang
+6. Runs cppcheck and clang-tidy
 
 Every step runs even if an earlier one failed, so one run shows every problem at once.
 
