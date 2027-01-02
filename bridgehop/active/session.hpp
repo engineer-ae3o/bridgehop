@@ -236,13 +236,16 @@ namespace bhop::active {
                 .time_of_send = system_t::now_ms(),
             };
 
+            // Sending data counts as session activity
+            session.normal.timestamp = system_t::now_ms();
+
             // Transmit the message packet
             transmit_packet({
                 reinterpret_cast<const uint8_t*>(&message_packet),
                 constants::DATA_PACKET_METADATA_SIZE + message.size(),
             });
 
-            // Reschedule the timer since a timestamp (message time of send) was updated
+            // Reschedule the timer since the timestamps were updated
             reschedule(session_id.value());
 
             return free_msg_id.value();
@@ -394,6 +397,12 @@ namespace bhop::active {
             bool is_valid{};
             // Session keys
             session_keys_t keys{};
+            // Highest send counter value received from a peer
+            uint32_t peer_send_counter{};
+            // Our 64 bit sliding window
+            uint64_t sliding_window{};
+            // Time the handshake response was sent. Used for the handshake timeout
+            tick_type_t timestamp{};
             // NOTE: A tentative session already implies the state is pending and
             // we are not the initiator; so we don't need extra state for that
         };
@@ -405,6 +414,24 @@ namespace bhop::active {
             tick_type_t           time_of_send{};
         };
 
+        // A sealed message ack which still has copies to be transmitted.
+        // A slot with no copies left is free
+        struct pending_ack_t {
+            std::array<uint8_t, constants::MESSAGE_ACK_FULL_PACKET_SIZE> packet{};
+            uint32_t                                                     copies_left{};
+            // The next copy is due this long after the last one was transmitted
+            uint32_t    delay_ms{};
+            tick_type_t time_of_last_send{};
+        };
+
+        // The session and slot (normal or tentative) which accepted a received packet
+        struct unsealed_by_t {
+            types::sid_t sid{};
+            bool         is_tentative{};
+        };
+
+        using pending_messages_t = std::array<pending_message_t, config::MAX_MESSAGES_SEND_ALLOWED>;
+
         // Complete data needed for a session
         struct session_data_t {
             // ID of the node we have this session with
@@ -415,7 +442,10 @@ namespace bhop::active {
 
             // Table of pending sent messages (waiting for an ACK), its auth tag
             // and which slots have been used. Indexed using the message ID
-            std::array<pending_message_t, config::MAX_MESSAGES_SEND_ALLOWED> pending_sent_messages{};
+            pending_messages_t pending_sent_messages{};
+
+            // Message acks with copies still waiting to be transmitted
+            std::array<pending_ack_t, config::MAX_MESSAGES_SEND_ALLOWED> pending_acks{};
 
             // Session data for normal and tentative sessions
             normal_session_t    normal{};
@@ -680,10 +710,13 @@ namespace bhop::active {
 
             // Save the newly derived AES keys and IV to the tentative session slot
             // Overwrite any tentative session that may have existed before
-            auto& session              = m_sessions[sid.value()];
-            session.peer_id            = peer;
-            session.tentative.is_valid = true;
-            session.tentative.keys     = aes_keys_t{
+            auto& session                       = m_sessions[sid.value()];
+            session.peer_id                     = peer;
+            session.tentative.is_valid          = true;
+            session.tentative.peer_send_counter = 0;
+            session.tentative.sliding_window    = constants::SLIDING_WINDOW_STARTING_VALUE;
+            session.tentative.timestamp         = system_t::now_ms();
+            session.tentative.keys              = aes_keys_t{
                 .send_iv     = output.r2i_iv,
                 .send_key    = output.r2i_key,
                 .receive_iv  = output.i2r_iv,
@@ -742,7 +775,8 @@ namespace bhop::active {
             // Transmit the handshake packet
             transmit_packet(utils::get_byte_span(handshake_packet));
 
-            // TODO: Start the first data packet reception timer
+            // Start the handshake timeout for the first data packet
+            reschedule(sid.value());
 
             return true;
         }
@@ -812,18 +846,239 @@ namespace bhop::active {
             system_t::secure_memset(utils::get_byte_span(m_sessions[sid]));
 
             // Report all messages waiting for confirmation as failed
-            for (types::msg_id_t i = 0; i < config::MAX_MESSAGES_SEND_ALLOWED; i++) {
-                if (pending[i].is_used) {
-                    // Inform the user through the sink that this pending message has failed to be confirmed
-                    m_config.event_sink(m_config.arg, event_t::MESSAGE_SEND_FAILED, msg_send_event_t{peer_id, i});
-                }
-            }
+            report_failed_messages(peer_id, pending);
 
             // Inform the user through the sink that the session has been closed
             if (is_pending_session) {
                 m_config.event_sink(m_config.arg, event_t::SESSION_FAILED_TO_OPEN, types::node_id_t{peer_id});
             } else {
                 m_config.event_sink(m_config.arg, event_t::SESSION_CLOSED, session_close_t{peer_id, close_reason});
+            }
+        }
+
+        // Report all messages which were still waiting for confirmation as failed
+        void report_failed_messages(const types::node_id_t& peer_id, const pending_messages_t& pending) {
+            for (types::msg_id_t i = 0; i < config::MAX_MESSAGES_SEND_ALLOWED; i++) {
+                if (pending[i].is_used) {
+                    // Inform the user through the sink that this pending message has failed to be confirmed
+                    m_config.event_sink(m_config.arg, event_t::MESSAGE_SEND_FAILED, msg_send_event_t{peer_id, i});
+                }
+            }
+        }
+
+        // Closes the established session but keeps any tentative session with the same peer,
+        // which is independent of it and can still be promoted
+        void drop_normal_session(types::sid_t sid, types::close_reason_t reason) {
+            session_data_t& session = m_sessions[sid];
+            if (!session.tentative.is_valid) {
+                on_session_close(sid, reason, false);
+                return;
+            }
+
+            const auto peer_id = session.peer_id;
+            const auto pending = session.pending_sent_messages;
+
+            system_t::secure_memset(utils::get_byte_span(session.normal));
+            system_t::secure_memset(utils::get_byte_span(session.pending_sent_messages));
+            system_t::secure_memset(utils::get_byte_span(session.pending_acks));
+            session.normal.state     = state_t::PENDING;
+            session.normal.timestamp = session.tentative.timestamp;
+
+            report_failed_messages(peer_id, pending);
+            m_config.event_sink(m_config.arg, event_t::SESSION_CLOSED, session_close_t{peer_id, reason});
+        }
+
+        // Drops a tentative session which did not complete. Returns true if the slot still
+        // holds an established session, false if there was nothing else and it got erased
+        bool drop_tentative_session(types::sid_t sid) {
+            session_data_t& session = m_sessions[sid];
+            if (session.normal.state != state_t::ESTABLISHED) {
+                on_session_close(sid, types::close_reason_t::OTHER, true);
+                return false;
+            }
+
+            const auto peer_id = session.peer_id;
+            system_t::secure_memset(utils::get_byte_span(session.tentative));
+            m_config.event_sink(m_config.arg, event_t::SESSION_FAILED_TO_OPEN, types::node_id_t{peer_id});
+            return true;
+        }
+
+        // Swaps the tentative session in as the established session
+        void promote_tentative_session(types::sid_t sid) {
+            session_data_t& session = m_sessions[sid];
+
+            const auto peer_id = session.peer_id;
+            const auto pending = session.pending_sent_messages;
+
+            normal_session_t promoted = {
+                .state             = state_t::ESTABLISHED,
+                .is_initiator      = false,
+                .keys              = session.tentative.keys,
+                .send_counter      = constants::SEND_COUNTER_STARTING_VALUE,
+                .peer_send_counter = session.tentative.peer_send_counter,
+                .timestamp         = system_t::now_ms(),
+                .sliding_window    = session.tentative.sliding_window,
+            };
+
+            // Erase the old session along with its unsent ack copies
+            system_t::secure_memset(utils::get_byte_span(session.normal));
+            system_t::secure_memset(utils::get_byte_span(session.tentative));
+            system_t::secure_memset(utils::get_byte_span(session.pending_sent_messages));
+            system_t::secure_memset(utils::get_byte_span(session.pending_acks));
+            session.normal = promoted;
+            system_t::secure_memset(utils::get_byte_span(promoted));
+
+            report_failed_messages(peer_id, pending);
+            m_config.event_sink(m_config.arg, event_t::SESSION_OPENED, types::node_id_t{peer_id});
+        }
+
+        // Checks a counter against the receive window, then the tag. The window
+        // is only updated if both pass (spec 7.3)
+        [[nodiscard]] static bool unseal_with(const aes_keys_t&            keys,
+                                              uint32_t&                    highest,
+                                              uint64_t&                    bitmap,
+                                              const types::aes_aad_data_t& aad,
+                                              const types::aes_auth_tag_t& auth_tag,
+                                              std::span<const uint8_t>     ciphertext,
+                                              std::span<uint8_t>           plaintext) {
+            const uint32_t counter = aad.send_counter;
+            if (counter <= highest) {
+                const uint32_t age = highest - counter;
+                if ((age >= constants::SLIDING_WINDOW_SIZE_BITS) || (((bitmap >> age) & 1U) != 0)) {
+                    // Too old or already seen
+                    return false;
+                }
+            }
+
+            if (!aes_128_ccm_t::decrypt(
+                    keys.receive_key, build_nonce(keys.receive_iv, counter), aad, auth_tag, plaintext, ciphertext)) {
+                return false;
+            }
+
+            if (counter > highest) {
+                const uint32_t shift = counter - highest;
+                bitmap               = (shift >= constants::SLIDING_WINDOW_SIZE_BITS) ? 0 : (bitmap << shift);
+                bitmap |= 1U;
+                highest = counter;
+            } else {
+                bitmap |= (uint64_t{1} << (highest - counter));
+            }
+            return true;
+        }
+
+        // Finds the session which accepts a data, message ack or close packet. The
+        // established session is tried first, then the tentative one (spec 7.4)
+        [[nodiscard]] std::optional<unsealed_by_t> unseal_packet(const packet::header_t&      header,
+                                                                 uint32_t                     counter,
+                                                                 const types::aes_auth_tag_t& auth_tag,
+                                                                 std::span<const uint8_t>     ciphertext,
+                                                                 std::span<uint8_t>           plaintext) {
+            for (types::sid_t sid = 0; sid < config::MAX_ACTIVE_SESSIONS; sid++) {
+                session_data_t& session = m_sessions[sid];
+                if ((session.normal.state == state_t::NONE) ||
+                    (file_storage_t<filesystem_t>::get_prefix(session.peer_id) != header.sender_id_prefix)) {
+                    continue;
+                }
+
+                const types::aes_aad_data_t aad = {
+                    .frame_byte   = header.frame_byte,
+                    .sender_id    = session.peer_id,
+                    .target_id    = m_device_identity.node_id,
+                    .send_counter = counter,
+                };
+
+                if ((session.normal.state == state_t::ESTABLISHED) &&
+                    unseal_with(std::get<aes_keys_t>(session.normal.keys),
+                                session.normal.peer_send_counter,
+                                session.normal.sliding_window,
+                                aad,
+                                auth_tag,
+                                ciphertext,
+                                plaintext)) {
+                    return unsealed_by_t{sid, false};
+                }
+
+                if (session.tentative.is_valid && unseal_with(std::get<aes_keys_t>(session.tentative.keys),
+                                                              session.tentative.peer_send_counter,
+                                                              session.tentative.sliding_window,
+                                                              aad,
+                                                              auth_tag,
+                                                              ciphertext,
+                                                              plaintext)) {
+                    return unsealed_by_t{sid, true};
+                }
+            }
+            return std::nullopt;
+        }
+
+        // Returns a random delay between two copies of a message ack
+        [[nodiscard]] static uint32_t get_ack_copy_delay() {
+            uint32_t random = 0;
+            rng_t::get(utils::get_byte_span(random));
+
+            constexpr uint32_t span =
+                config::MESSAGE_ACK_PACKET_COPIES_DELAY_MAX_MS - config::MESSAGE_ACK_PACKET_COPIES_DELAY_MIN_MS + 1;
+            return config::MESSAGE_ACK_PACKET_COPIES_DELAY_MIN_MS +
+                   static_cast<uint32_t>((static_cast<uint64_t>(random) * span) >> 32);
+        }
+
+        // Seals a message ack, transmits the first copy and stores it for the rest
+        void send_message_ack(types::sid_t sid, const types::aes_auth_tag_t& message_auth_tag) {
+            session_data_t& session = m_sessions[sid];
+            const auto&     keys    = std::get<aes_keys_t>(session.normal.keys);
+
+            const types::aes_aad_data_t aad = {
+                .frame_byte   = constants::MESSAGE_ACK_PACKET_FRAME_BYTE,
+                .sender_id    = m_device_identity.node_id,
+                .target_id    = session.peer_id,
+                .send_counter = session.normal.send_counter,
+            };
+
+            // Type for the full message ack packet
+            struct [[__gnu__::__packed__]] message_ack_packet_t {
+                packet::header_t      header{};
+                packet::message_ack_t body{};
+            };
+            static_assert(sizeof(message_ack_packet_t) == constants::MESSAGE_ACK_FULL_PACKET_SIZE);
+
+            // Build the message ack packet
+            message_ack_packet_t ack_packet = {
+                .header =
+                    {
+                        .hop_count        = (config::STARTING_HOP_COUNT << constants::HOP_COUNT_BIT_POS),
+                        .frame_byte       = constants::MESSAGE_ACK_PACKET_FRAME_BYTE,
+                        .sender_id_prefix = file_storage_t<filesystem_t>::get_prefix(m_device_identity.node_id),
+                        .target_id_prefix = file_storage_t<filesystem_t>::get_prefix(session.peer_id),
+                    },
+                .body =
+                    {
+                        .send_counter     = session.normal.send_counter,
+                        .auth_tag         = {},
+                        .message_auth_tag = {},
+                    },
+            };
+
+            // Encrypt the tag of the message being confirmed and form the auth tag
+            aes_128_ccm_t::encrypt(keys.send_key,
+                                   build_nonce(keys.send_iv, session.normal.send_counter),
+                                   aad,
+                                   ack_packet.body.auth_tag,
+                                   message_auth_tag,
+                                   ack_packet.body.message_auth_tag);
+
+            // All copies are the same sealed packet, so they use one counter value
+            session.normal.send_counter++;
+
+            transmit_packet(utils::get_byte_span(ack_packet));
+
+            if constexpr (config::NUM_OF_MESSAGE_ACK_PACKET_COPIES > 1) {
+                // Use a free slot. If none, reuse the one with the fewest copies left
+                auto& slot = *std::ranges::min_element(session.pending_acks, {}, &pending_ack_t::copies_left);
+
+                std::ranges::copy(utils::get_byte_span(ack_packet), slot.packet.begin());
+                slot.copies_left       = config::NUM_OF_MESSAGE_ACK_PACKET_COPIES - 1;
+                slot.delay_ms          = get_ack_copy_delay();
+                slot.time_of_last_send = system_t::now_ms();
             }
         }
 
@@ -948,11 +1203,13 @@ namespace bhop::active {
 
                 // Check that the received handshake is greater than the one we have saved for this peer
                 if (body->handshake_counter <= peer.handshake_counter) {
+                    m_debug_counter++;
                     continue;
                 }
 
                 // Check that the derived node ID of the peer matches what we have stored
                 if (get_node_id(body->ed25519_pub_key) != peer.node_id) {
+                    m_debug_counter++;
                     continue;
                 }
 
@@ -970,6 +1227,7 @@ namespace bhop::active {
                 // Validate the received signature of the peer
                 if (!ed25519_t::verify_signature(
                         body->ed25519_pub_key, utils::get_byte_span(signed_responder_data), body->ed25519_signature)) {
+                    m_debug_counter++;
                     continue;
                 }
 
@@ -980,6 +1238,7 @@ namespace bhop::active {
                                                  std::get<x25519_keys_t>(session.normal.keys).private_key,
                                                  shared_secret)) {
                     // Invalid output from the keys
+                    m_debug_counter++;
                     continue;
                 }
 
@@ -1027,7 +1286,8 @@ namespace bhop::active {
                 // Save the new handshake counter received for this peer to our contacts file before transmission
                 (void)m_file_storage.update_peer_handshake_counter(peer.node_id, body->handshake_counter);
 
-                // TODO: Start the idle session timer
+                // Replace the handshake timeout with the idle timeout
+                reschedule(session_id.value());
 
                 // Inform the user through the sink that a session has been established with a peer
                 m_config.event_sink(m_config.arg, event_t::SESSION_OPENED, types::node_id_t{peer.node_id});
@@ -1044,13 +1304,33 @@ namespace bhop::active {
             const auto* body       = packet::get_message_body(packet);
             const auto  ciphertext = packet::get_message_ciphertext(packet);
 
-            // TODO
-            (void)header;
-            (void)body;
-            (void)ciphertext;
+            std::array<uint8_t, config::MAX_MESSAGE_SIZE_BYTES> buffer{};
+            const auto message = std::span<uint8_t>{buffer}.first(ciphertext.size());
+
+            const auto unsealed = unseal_packet(*header, body->send_counter, body->auth_tag, ciphertext, message);
+            if (!unsealed) {
+                system_t::secure_memset(utils::get_byte_span(buffer));
+                m_debug_counter++;
+                return false;
+            }
+
+            const types::sid_t sid     = unsealed->sid;
+            session_data_t&    session = m_sessions[sid];
+
+            // The first data packet under the new keys establishes a tentative session
+            if (unsealed->is_tentative) {
+                promote_tentative_session(sid);
+            }
+            session.normal.timestamp = system_t::now_ms();
 
             // Inform the user through the sink that we have received a message
-            // m_config.event_sink(m_config.arg, event_t::MESSAGE_RECEIVED, msg_recv_data_t{peer, message});
+            m_config.event_sink(m_config.arg,
+                                event_t::MESSAGE_RECEIVED,
+                                msg_recv_data_t{session.peer_id, std::span<const uint8_t>{message}});
+            system_t::secure_memset(utils::get_byte_span(buffer));
+
+            send_message_ack(sid, body->auth_tag);
+            reschedule(sid);
 
             return true;
         }
@@ -1059,13 +1339,35 @@ namespace bhop::active {
             const auto* header = packet::get_header_of(packet);
             const auto* body   = packet::get_message_ack_body(packet);
 
-            // TODO
-            (void)header;
-            (void)body;
+            types::aes_auth_tag_t message_auth_tag{};
 
-            // Inform the user through the sink that our previously sent message has been confirmed
-            // m_config.event_sink(m_config.arg, event_t::MESSAGE_SENT, msg_send_event_t{peer, msg_id});
+            const auto unsealed =
+                unseal_packet(*header, body->send_counter, body->auth_tag, body->message_auth_tag, message_auth_tag);
+            if (!unsealed) {
+                m_debug_counter++;
+                return false;
+            }
 
+            // Nothing is ever sent on a tentative session, so there is nothing to confirm
+            if (unsealed->is_tentative) {
+                return true;
+            }
+
+            const types::sid_t sid     = unsealed->sid;
+            session_data_t&    session = m_sessions[sid];
+            session.normal.timestamp   = system_t::now_ms();
+
+            for (types::msg_id_t i = 0; i < config::MAX_MESSAGES_SEND_ALLOWED; i++) {
+                auto& slot = session.pending_sent_messages[i];
+                if (slot.is_used && (slot.auth_tag == message_auth_tag)) {
+                    slot = {};
+                    // Inform the user through the sink that our previously sent message has been confirmed
+                    m_config.event_sink(m_config.arg, event_t::MESSAGE_SENT, msg_send_event_t{session.peer_id, i});
+                    break;
+                }
+            }
+
+            reschedule(sid);
             return true;
         }
 
@@ -1073,20 +1375,73 @@ namespace bhop::active {
             const auto* header = packet::get_header_of(packet);
             const auto* body   = packet::get_close_body(packet);
 
-            // TODO
-            (void)header;
-            (void)body;
+            types::close_reason_t reason{};
 
-            // Inform the user through the sink that a session has been closed
-            // m_config.event_sink(m_config.arg, event_t::SESSION_CLOSED, session_close_t{peer, reason});
+            const auto unsealed = unseal_packet(*header,
+                                                body->send_counter,
+                                                body->auth_tag,
+                                                utils::get_byte_span(body->reason),
+                                                utils::get_byte_span(reason));
+            if (!unsealed) {
+                m_debug_counter++;
+                return false;
+            }
+
+            // Any value we don't know is treated as OTHER
+            if (std::to_underlying(reason) > std::to_underlying(types::close_reason_t::OTHER)) {
+                reason = types::close_reason_t::OTHER;
+            }
+
+            const types::sid_t sid = unsealed->sid;
+            if (unsealed->is_tentative) {
+                // The peer closed the new session before using it. The old one is left alone
+                if (drop_tentative_session(sid)) {
+                    reschedule(sid);
+                }
+            } else {
+                drop_normal_session(sid, reason);
+                if (m_sessions[sid].normal.state != state_t::NONE) {
+                    reschedule(sid);
+                }
+            }
 
             return true;
         }
 
         // Timer scheduler: Calculates the nearest timer deadline and sets the new timer timeout to that
         void reschedule(types::sid_t sid) {
-            // TODO: Recalculate the new timer deadline
-            const uint32_t new_deadline = 0;
+            const session_data_t& session = m_sessions[sid];
+            const tick_type_t     now_ms  = system_t::now_ms();
+
+            // The nearest deadline of all the software timers of this session
+            std::optional<uint32_t> nearest{};
+            const auto              consider = [&](tick_type_t start, uint32_t duration_ms) {
+                const uint32_t time_left = get_time_left(start, duration_ms, now_ms);
+                nearest                  = std::min(nearest.value_or(time_left), time_left);
+            };
+
+            if (session.tentative.is_valid) {
+                consider(session.tentative.timestamp, config::HANDSHAKE_TIMEOUT_MS);
+            }
+            if (session.normal.state == state_t::PENDING && session.normal.is_initiator) {
+                consider(session.normal.timestamp, config::HANDSHAKE_TIMEOUT_MS);
+            }
+            if (session.normal.state == state_t::ESTABLISHED) {
+                consider(session.normal.timestamp, config::SESSION_IDLE_TIMEOUT_MS);
+            }
+            for (const auto& message : session.pending_sent_messages) {
+                if (message.is_used) {
+                    consider(message.time_of_send, config::MESSAGE_ACK_TIMEOUT_MS);
+                }
+            }
+            for (const auto& ack : session.pending_acks) {
+                if (ack.copies_left > 0) {
+                    consider(ack.time_of_last_send, ack.delay_ms);
+                }
+            }
+
+            // Every live session has at least one of the above. Never ask for a 0ms timer
+            const uint32_t new_deadline = std::max(nearest.value_or(config::SESSION_IDLE_TIMEOUT_MS), 1U);
 
             // Restart the timer with the newly calculated deadline
             m_sessions[sid].timer = m_node_timer.start_session_timer(
@@ -1119,10 +1474,61 @@ namespace bhop::active {
             m_node_timer.free_session_timer_handle(sid);
             m_sessions[sid].timer = std::nullopt;
 
-            // TODO: Figure out which session event fired and handle it
-            (void)sid;
+            session_data_t&   session = m_sessions[sid];
+            const tick_type_t now_ms  = system_t::now_ms();
+
+            const auto is_timer_due = [&](tick_type_t start, uint32_t duration_ms) {
+                return get_time_left(start, duration_ms, now_ms) == 0;
+            };
+
+            // Handshake timeout of a tentative session (responder)
+            if (session.tentative.is_valid && is_timer_due(session.tentative.timestamp, config::HANDSHAKE_TIMEOUT_MS) &&
+                !drop_tentative_session(sid)) {
+                return false;
+            }
+
+            // Handshake timeout of a pending session (initiator)
+            if (session.normal.state == state_t::PENDING && session.normal.is_initiator &&
+                is_timer_due(session.normal.timestamp, config::HANDSHAKE_TIMEOUT_MS)) {
+                on_session_close(sid, types::close_reason_t::OTHER, true);
+                return false;
+            }
+
+            // Messages which were not confirmed in time
+            for (types::msg_id_t i = 0; i < config::MAX_MESSAGES_SEND_ALLOWED; i++) {
+                auto& message = session.pending_sent_messages[i];
+                if (message.is_used && is_timer_due(message.time_of_send, config::MESSAGE_ACK_TIMEOUT_MS)) {
+                    message = {};
+                    m_config.event_sink(
+                        m_config.arg, event_t::MESSAGE_SEND_FAILED, msg_send_event_t{session.peer_id, i});
+                }
+            }
+
+            // Idle timeout
+            if (session.normal.state == state_t::ESTABLISHED &&
+                is_timer_due(session.normal.timestamp, config::SESSION_IDLE_TIMEOUT_MS)) {
+                send_close_packet(sid, types::close_reason_t::IDLE_TIMEOUT);
+                drop_normal_session(sid, types::close_reason_t::IDLE_TIMEOUT);
+                return session.normal.state != state_t::NONE;
+            }
+
+            // Message ack copies which are due
+            for (auto& ack : session.pending_acks) {
+                if (ack.copies_left > 0 && is_timer_due(ack.time_of_last_send, ack.delay_ms)) {
+                    transmit_packet(ack.packet);
+                    ack.copies_left--;
+                    ack.delay_ms          = get_ack_copy_delay();
+                    ack.time_of_last_send = now_ms;
+                }
+            }
 
             return true;
+        }
+
+        // Time left before a software timer fires. 0 means it is due
+        [[nodiscard]] static tick_type_t get_time_left(tick_type_t start, tick_type_t duration_ms, tick_type_t now_ms) {
+            const tick_type_t elapsed = now_ms - start;
+            return (elapsed >= duration_ms) ? 0 : (duration_ms - elapsed);
         }
     };
 
